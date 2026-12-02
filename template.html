@@ -170,7 +170,7 @@ textarea{font:14px ui-monospace,monospace;width:100%;border:1px solid var(--line
 
 <section class="band"><div class="wrap">
 <h2>Power ratings</h2>
-<p class="mut">Points better than average on a neutral field, plus opponent-adjusted efficiency with garbage time removed: EPA per play, early-down EPA, explosive plays (20+ yard passes, 10+ yard runs), sack rates, net special-teams EPA per game, passer CPOE and pass rate over expected. Click a column to sort.</p>
+<p class="mut">Points better than average on a neutral field, plus opponent-adjusted efficiency with garbage time removed: EPA per play, early-down EPA, explosive plays (20+ yard passes, 10+ yard runs), sack rates, net special-teams EPA per game (punts, kickoffs, returns, extra points), passer CPOE and pass rate over expected. How to read: Rating is points per game better than an average team on a neutral field. EPA columns are per play, offense minus defense, so higher is better. Explosive and sack columns are percentage points above (+) or below (−) the league average after adjusting for opponents: for sacks allowed, lower is better. CPOE and pass rate over expected are percentage points, recency-weighted but not opponent-adjusted. Click a column to sort.</p>
 <div class="scroll"><table class="t" id="rt"></table></div>
 </div></section>
 
@@ -411,14 +411,16 @@ function ranks(){if(RK)return RK;const mk=(k,dir)=>Object.fromEntries([...D.team
  RK={op:mk('off_pass',1),or:mk('off_rush',1),dp:mk('def_pass',-1),dr:mk('def_rush',-1),n:D.teams.length};return RK}
 function matchHTML(g){const M=g.matchup;if(!M)return '';const R=ranks(),H=g.home,A=g.away;
  const ord=n=>n+(n%100>=11&&n%100<=13?'th':['th','st','nd','rd'][n%10]||'th');
- const edge=(o,d)=>o<d?`<span class="pos">offense edge</span>`:o>d?`<span class="neg">defense edge</span>`:'even';
+ const edge=(o,d)=>Math.abs(o-d)<=3?'even':o<d?`<span class="pos">offense edge</span>`:`<span class="neg">defense edge</span>`;
  const fav=(v,lab)=>v==null||Math.abs(v)<.25?`<tr><td>${lab}</td><td>even</td></tr>`:`<tr><td>${lab}</td><td>${esc(v>0?H:A)} +${Math.abs(v).toFixed(1)}</td></tr>`;
+ /* recent form is raw EPA (last 4 games minus season rating, not opponent-adjusted); shown per play, not as points, since it's noisy */
+ const form=(v,lab)=>v==null||Math.abs(v/62)<.02?`<tr><td>${lab}</td><td>even</td></tr>`:`<tr><td>${lab}</td><td>${esc(v>0?H:A)} +${Math.abs(v/62).toFixed(2)} EPA/play</td></tr>`;
  const unit=(o,d)=>`<tr><td>${esc(o)} pass O (${ord(R.op[o])}) vs ${esc(d)} pass D (${ord(R.dp[d])})</td><td>${edge(R.op[o],R.dp[d])}</td></tr><tr><td>${esc(o)} run O (${ord(R.or[o])}) vs ${esc(d)} run D (${ord(R.dr[d])})</td><td>${edge(R.or[o],R.dr[d])}</td></tr>`;
  const outs=(t,l)=>l&&l.length?`<p class="small"><b>${esc(t)} out</b> (production lost per game): ${l.map(x=>`${esc(x.name)} ${esc(x.pos)} ${esc(x.status)} ${x.val.toFixed(1)}`).join('; ')}</p>`:'';
  return `<h3>Matchup breakdown</h3><table class="bd">${unit(H,A)}${unit(A,H)}
- ${fav(M.unit_match,'Net unit matchup (pts)')}${fav(M.deep_match,'Deep passing matchup (pts)')}${fav(M.off_form,'Offense trending vs season')}${fav(M.def_form,'Defense trending vs season')}${M.qb_blitz!=null?fav(M.qb_blitz,'QB vs blitz (charting)'):''}</table>
- ${outs(A,M.outs.away)}${outs(H,M.outs.home)}${!M.outs.home.length&&!M.outs.away.length?'<p class="note">Players-out values appear once injury reports post (Wednesday to Friday).</p>':''}
- <p class="note">Context for your read, not part of the projection. Ranks are opponent-adjusted EPA per play out of ${R.n}. Every item here was tested against closing spreads (2015–2026) and none beat them; the market prices these by kickoff.</p>`}
+ ${fav(M.unit_match,'Net unit matchup (pts)')}${fav(M.deep_match,'Deep passing matchup (pts)')}${form(M.off_form,'Offense: last 4 games vs season')}${form(M.def_form,'Defense: last 4 games vs season')}${M.qb_blitz!=null?fav(M.qb_blitz,'QB vs blitz (charting)'):''}</table>
+ ${outs(A,M.outs.away)}${outs(H,M.outs.home)}${!M.outs.home.length&&!M.outs.away.length?`<p class="note">${injStale()?`Players-out values come from the official report, which hasn't reached our data yet (nflverse has week ${D.injury_week??'—'}); the Injuries section shows the live feed.`:'No players out yet: game designations (Out, Doubtful) post Friday, or Wednesday for Thursday games.'}</p>`:''}
+ <p class="note">How to read: ranks are opponent-adjusted EPA per play out of ${R.n} (1 = best), and "edge" needs a gap of more than 3 places. The rows below them show which team the item favors and by how much: unit and deep-passing matchups and QB vs blitz in points per game, recent form as the change in EPA per play over the last 4 games compared with the season rating (raw, not opponent-adjusted, so noisy). Context for your read, not part of the projection: every item here was tested against closing spreads (2015–2026) and none beat them; the market prices these by kickoff.</p>`}
 function booksHTML(g,r){const lv=r.lv;if(!lv)return '';const f1=v=>v==null?'—':fmtS(v);
  const rows=lv.books.slice().sort((x,y)=>(x.key==='pinnacle')-(y.key==='pinnacle')||x.title.localeCompare(y.title));
  return `<p class="note" style="margin-top:0">Pulled ${esc(ago(lv.ts))}. Green = the line the pick uses.</p><div class="scroll"><table class="bd bk"><tr><td class="mut small">Book</td><td class="mut small">${esc(g.home)} spread</td><td class="mut small">${esc(g.home)} / ${esc(g.away)} price</td><td class="mut small">Total</td></tr>
@@ -830,7 +832,7 @@ function panelHTML(g,r){
  const stats=`<h3 style="margin-top:0">Full stats line: ${esc(lineLabel(g,Math.round(r.stats*10)/10))}</h3>
  <table class="bd">${Object.entries(g.groups).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${f(v)}</td></tr>`).join('')}
  <tr><td>Baseline</td><td>${f(g.intercept)}</td></tr><tr class="tot"><td>Stats line (${esc(g.home)} margin)</td><td>${f(r.stats)}</td></tr></table>
- <p class="note">Context only: the full stats line hasn't beaten closing lines in testing, so it is not part of the projection.</p>${matchHTML(g)}`;
+ <p class="note">How to read: each row is points of ${esc(g.home)} margin from that group of factors (positive favors ${esc(g.home)}, negative ${esc(g.away)}); "Baseline" is the average home margin. They add up to the stats line, a number built from team stats alone, to compare with the market (${esc(g.spread_line==null?'—':lineLabel(g,g.spread_line))}). A big gap usually means the market knows something the stats don't (injuries, QB changes) rather than value. Context only: the full stats line hasn't beaten closing lines in testing, so it is not part of the projection.</p>${matchHTML(g)}`;
  const injwx=`${injHTML(g)}<h3>Weather and venue</h3><p class="small">${g.weather?`${esc(g.weather.phrase)}, ${g.weather.temp}°F, wind ${g.weather.wind} mph (gusts ${g.weather.gust}), precipitation ${g.weather.precip_pct}%.`:g.roof==='dome'?'Indoors (dome).':(g.venue&&g.venue.outdoor)||g.roof==='outdoors'?'Forecast not loaded yet (press Refresh weather).':'Retractable roof; whether it will be open is not known in advance.'}${g.venue&&g.venue.neutral?` Neutral site: ${esc(g.venue.name)}${g.venue.outdoor?'':' (indoors)'}; no home-field edge applied.`:''}${g.venue&&g.venue.neutral&&g.venue.altitude>=5000?` High altitude (${g.venue.altitude.toLocaleString()} ft), not separately modeled.`:''} Total ${g.total_line??'—'}${g.eff_total!==g.total_line?`, shaded to ${g.eff_total} for wind`:''}.</p>
  ${Math.abs(r.stats-r.M)>=3.5?`<p class="note">A ${Math.abs(r.stats-r.M).toFixed(1)}-point gap between the stats line and the market usually means the market knows something (injuries, a QB's health). Check the news.</p>`:''}`;
  const adjust=`<div class="adj" data-g="${esc(g.game_id)}">
@@ -896,12 +898,12 @@ function tPrice(){const ps=[...document.querySelectorAll('[data-leg]:checked')].
 
 let rsort={k:'margin',d:-1};
 function renderRatings(){
- const cols=[['team','Team'],['margin','Rating (pts)'],['net','Net EPA/play'],['early_net','Early-down net'],['expl','Explosive % (off)'],['sack_allowed','Sack % allowed'],['sack_made','Sack % made'],['st','Special teams pts/g'],['cpoe','CPOE'],['proe','Pass rate over exp.']];
+ const cols=[['team','Team'],['margin','Rating (pts)'],['net','Net EPA/play'],['early_net','Early-down net'],['expl','Explosive rate vs avg'],['sack_allowed','Sack rate allowed vs avg'],['sack_made','Sack rate made vs avg'],['st','Special teams pts/g'],['cpoe','CPOE'],['proe','Pass rate over exp.']];
  const rows=D.teams.map(t=>({...t,net:t.off_epa-t.def_epa,early_net:t.off_early-t.def_early,expl:100*t.off_expl,sack_allowed:100*t.off_sack,sack_made:100*t.def_sack}));const rk=[...rows].sort((a,b)=>b.margin-a.margin).map(t=>t.team);
  rows.sort((a,b)=>rsort.k==='team'?a.team.localeCompare(b.team)*-rsort.d:(a[rsort.k]-b[rsort.k])*rsort.d);
  const f=(v,d=3)=>(v>=0?'+':'−')+Math.abs(v).toFixed(d);
  $('#rt').innerHTML=`<thead><tr><th>#</th>${cols.map(([k,n])=>`<th class="${k==='team'?'':'r'}" data-sort="${k}">${n}${rsort.k===k?(rsort.d<0?' ▾':' ▴'):''}</th>`).join('')}</tr></thead><tbody>`+
- rows.map(t=>`<tr><td class="mut">${rk.indexOf(t.team)+1}</td><td><b>${esc(t.team)}</b></td><td class="r">${f(t.margin,1)}</td><td class="r ${t.net>0?'pos':'neg'}">${f(t.net)}</td><td class="r">${f(t.early_net)}</td><td class="r">${t.expl.toFixed(1)}</td><td class="r">${t.sack_allowed.toFixed(1)}</td><td class="r">${t.sack_made.toFixed(1)}</td><td class="r ${t.st>0?'pos':'neg'}">${f(t.st,2)}</td><td class="r">${f(t.cpoe,1)}</td><td class="r">${f(t.proe*100,1)}</td></tr>`).join('')+'</tbody>'}
+ rows.map(t=>`<tr><td class="mut">${rk.indexOf(t.team)+1}</td><td><b>${esc(t.team)}</b></td><td class="r">${f(t.margin,1)}</td><td class="r ${t.net>0?'pos':'neg'}">${f(t.net)}</td><td class="r">${f(t.early_net)}</td><td class="r">${f(t.expl,1)}</td><td class="r">${f(t.sack_allowed,1)}</td><td class="r">${f(t.sack_made,1)}</td><td class="r ${t.st>0?'pos':'neg'}">${f(t.st,2)}</td><td class="r">${f(t.cpoe,1)}</td><td class="r">${f(t.proe,1)}</td></tr>`).join('')+'</tbody>'}
 
 function renderValidation(){
  const V=D.validation,A=V.betting.actual,F=V.betting.flat110,N=A.nested;
