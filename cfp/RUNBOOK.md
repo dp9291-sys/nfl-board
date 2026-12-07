@@ -6,6 +6,9 @@ Code home: github.com/dp9291-sys/nfl-board, branch `cfp-board`, folder `cfp/` (p
 Artifact: "CFP ATS Board", slug 25d21faa-6874-4b24-8a28-a2e6410c93c5 (files: index.html, cfp.json, pipeline/*).
 Working dirs: /home/claude/data (raw), /home/claude/model (scripts + intermediates), /home/claude/board (published files).
 
+## Live site
+The board also runs as a normal website at https://dp9291-sys.github.io/nfl-board/cfp/ (gh-pages branch, folder cfp/: index.html + cfp.json). There, Refresh lines calls The Odds API directly and Refresh weather uses Open-Meteo; inside the Claude artifact both fall back (paste flow / AccuWeather connector). Deploy: branch from origin/gh-pages, copy board/index.html + board/cfp.json into cfp/, push the branch and give the user a compare link to merge into gh-pages (Claude may not push to gh-pages directly).
+
 ## Data (all reachable from the workspace; github release downloads work, api.github.com does not)
 - Play-by-play: https://github.com/sportsdataverse/sportsdataverse-data/releases/download/cfbfastR_cfb_pbp/play_by_play_{YYYY}.parquet -> data/pbp/pbp_YYYY.parquet (2014-2026)
 - Schedules (with postseason + playoff fields): .../releases/download/cfb_schedules/cfb_schedules_{YYYY}.parquet -> data/sch2/s_YYYY.parquet

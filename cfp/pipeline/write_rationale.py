@@ -88,12 +88,12 @@ for t, v in D['teams'].items():
     r = TI.loc[t]; v.update({'elev': round(float(r.elevation)), 'lat': round(float(r.latitude), 3), 'tz': r.timezone, 'warm': bool(r.latitude < 33.5)})
 WXKEY = {'BYU': '331215', 'Tennessee': '331087', 'Texas': '351193', 'Miami': '2243453'}  # AccuWeather location keys (Provo, Knoxville, Austin, Miami Gardens)
 for g in D['games']:
-    r = TI.loc[g['home']]; g['site'] = {'elev': round(float(r.elevation)), 'lat': round(float(r.latitude), 3), 'tz': r.timezone, 'dome': bool(r.dome) if pd.notna(r.dome) else False, 'wx_key': WXKEY.get(g['home'])}
-SITES = {'Fiesta Bowl': (330, 33.528, 'America/Phoenix', True), 'Cotton Bowl': (180, 32.748, 'America/Chicago', True), 'Peach Bowl': (300, 33.755, 'America/New_York', True),
-         'Rose Bowl': (250, 34.161, 'America/Los_Angeles', False), 'Orange Bowl': (3, 25.958, 'America/New_York', False), 'Sugar Bowl': (2, 29.951, 'America/Chicago', True),
-         'National Championship': (620, 36.091, 'America/Los_Angeles', True)}
+    r = TI.loc[g['home']]; g['site'] = {'elev': round(float(r.elevation)), 'lat': round(float(r.latitude), 3), 'lon': round(float(r.longitude), 3), 'tz': r.timezone, 'dome': bool(r.dome) if pd.notna(r.dome) else False, 'wx_key': WXKEY.get(g['home'])}
+SITES = {'Fiesta Bowl': (330, 33.528, 'America/Phoenix', True, -112.263), 'Cotton Bowl': (180, 32.748, 'America/Chicago', True, -97.093), 'Peach Bowl': (300, 33.755, 'America/New_York', True, -84.401),
+         'Rose Bowl': (250, 34.161, 'America/Los_Angeles', False, -118.168), 'Orange Bowl': (3, 25.958, 'America/New_York', False, -80.239), 'Sugar Bowl': (2, 29.951, 'America/Chicago', True, -90.081),
+         'National Championship': (620, 36.091, 'America/Los_Angeles', True, -115.184)}
 for b in D['bracket']:
-    e, la, tz, dm = SITES[b['bowl']]; b['site'] = {'elev': e, 'lat': la, 'tz': tz, 'dome': dm, 'wx_key': {'Rose Bowl': '337195', 'Orange Bowl': '2243453'}.get(b['bowl'])}
+    e, la, tz, dm, lo = SITES[b['bowl']]; b['site'] = {'elev': e, 'lat': la, 'lon': lo, 'tz': tz, 'dome': dm, 'wx_key': {'Rose Bowl': '337195', 'Orange Bowl': '2243453'}.get(b['bowl'])}
 KO = {'Fiesta Bowl': '2026-12-31T00:30:00Z', 'Cotton Bowl': '2027-01-01T17:00:00Z', 'Peach Bowl': '2027-01-01T21:00:00Z', 'Rose Bowl': '2027-01-02T01:00:00Z',
       'Orange Bowl': '2027-01-15T00:30:00Z', 'Sugar Bowl': '2027-01-16T00:30:00Z', 'National Championship': '2027-01-26T00:30:00Z'}
 for b in D['bracket']: b['kickoff'] = KO[b['bowl']]

@@ -62,16 +62,19 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 14px B
 textarea{font:14px ui-monospace,monospace;width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--bg);color:var(--ink);min-height:44px}
 .btnlink{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:6px;border:1px solid var(--cob);color:var(--good);text-decoration:none;font-weight:600}</style>
 <section class="band" style="padding-top:18px;padding-bottom:6px"><div class="wrap">
-<h2 style="font-size:26px">Live odds</h2>
+<h2 style="font-size:26px">Live odds and weather</h2>
 <div class="row" style="margin-top:0">
- <label>Your Odds API key (the same one as the NFL board; kept in this browser only)<input type="password" id="okey" autocomplete="off" spellcheck="false" style="width:260px"></label>
- <a id="ofeed" class="btnlink" href="#" target="_blank" rel="noopener">Open college odds feed ↗</a>
- <label class="btnlink" style="cursor:pointer">Load a saved .json<input type="file" id="ofile" accept=".json,application/json" style="display:none"></label>
- <button id="wxbtn" class="pri" type="button">Refresh weather</button>
+ <label>Your Odds API key (kept in this browser only)<input type="password" id="okey" autocomplete="off" spellcheck="false" style="width:260px"></label>
+ <button id="oRefresh" class="pri" type="button">Refresh lines</button>
+ <button id="wxbtn" type="button">Refresh weather</button>
 </div>
-<p class="note" id="wxstat">Weather comes from your AccuWeather connector. Forecasts reach 10 days out, so first-round games come into range Dec 8–9.</p>
+<p class="note" id="ostat">No live odds loaded. The board is using lines published Dec 6–7. Each refresh costs about 4 credits (US and EU books, spreads and totals). Quarterfinal and later games appear on their own once books post them.</p>
+<p class="note" id="wxstat">Weather: Open-Meteo forecasts for outdoor stadiums, up to 16 days out (or your AccuWeather connector when the board is opened inside Claude).</p>
+<details id="ofallback" style="margin-top:6px"><summary class="small"><b>Fallback: paste the feed by hand</b></summary>
+<div class="row"><a id="ofeed" class="btnlink" href="#" target="_blank" rel="noopener">Open college odds feed ↗</a>
+ <label class="btnlink" style="cursor:pointer">Load a saved .json<input type="file" id="ofile" accept=".json,application/json" style="display:none"></label></div>
 <label style="margin-top:10px">Paste the feed here: select all in the tab that opened, copy, paste<textarea id="opaste" rows="2" placeholder='[{"id":"…","sport_key":"americanfootball_ncaaf","home_team":"BYU Cougars", …}]'></textarea></label>
-<p class="note" id="ostat">No live odds loaded. The board is using lines published Dec 6–7. Each pull costs about 4 credits (2 regions × 2 markets). Quarterfinal and later games appear on their own once books post them.</p>
+</details>
 </div></section>
 
 <style>.board{border-top:2px solid var(--ink)}.g{border-bottom:1px solid var(--line)}
@@ -158,7 +161,7 @@ ul.tight{margin:6px 0;padding-left:20px}ul.tight li{margin:3px 0}
 <p><b>5. Shop every number.</b> The pick is the side and book with the highest expected value at its posted price. Tier A is EV 5%+, Tier B 3–5%, and anything less is a Lean: still the better side, but not a bet at that price.</p>
 <p><b>6. Win the information race.</b> Bowl-season pros spend most of their time on who will actually play: opt-outs, portal entries, injuries, coaches leaving. Those aren't in any historical data, so each game has news inputs with typical college point values. Only add news the line hasn't already moved for.</p>
 <p><b>7. Size with fractional Kelly and track closing-line value.</b> Stakes appear only for A and B tiers, capped at 3% of bankroll. The log measures whether your numbers beat the close.</p>
-<p><b>Weather.</b> Refresh weather pulls AccuWeather forecasts through your connector for outdoor sites (day forecast for early kickoffs, night for late ones). Wind of 10 mph or more trims the total used for key numbers by 1.5 points, the same rule as the NFL board; it isn't separately tested on college data, so it never moves the side on its own.</p>
+<p><b>Weather.</b> Refresh weather pulls Open-Meteo hourly forecasts for outdoor stadiums, averaged over the first three hours from kickoff (inside Claude it uses your AccuWeather connector instead). Wind of 10 mph or more trims the total used for key numbers by 1.5 points, the same rule as the NFL board; it isn't separately tested on college data, so it never moves the side on its own.</p>
 <p><b>Refresh schedule.</b> Ratings, news and written cases are rebuilt before the first round, after each round is set, and before the semifinals and title game. Lines are yours to pull any time.</p>
 </div></div>
 <h3 style="margin-top:18px">Sources</h3><ul class="tight small" id="srcs"></ul>
@@ -223,6 +226,16 @@ function parseFeed(txt){let j;try{j=JSON.parse(txt)}catch(e){throw new Error('Th
   out[g.game_id]={books,cons:med(books.map(b=>b.L)),tot:med(books.map(b=>b.tot)),pin:pin&&pin.L!=null?pin.L:null}}
  if(!matched)throw new Error('No playoff games found in that feed. Check that it is the college (americanfootball_ncaaf) feed.');
  const ts=maxTs||Date.now();for(const k in out)out[k].ts=ts;return{out,ts,matched,extra}}
+const IN_CLAUDE=!/github\.io$/.test(location.hostname);
+async function refreshLines(){const k=$('#okey').value.trim();if(!k){toast('Enter your API key first');$('#okey').focus();return}
+ $('#ostat').textContent='Pulling lines…';$('#oRefresh').disabled=true;
+ try{const r=await fetch(feedURL(k),{cache:'no-store'});const txt=await r.text();
+  if(!r.ok){let m=txt;try{m=JSON.parse(txt).message||txt}catch(e){}throw Object.assign(new Error(`Odds API error ${r.status}: ${String(m).slice(0,200)}`),{api:true})}
+  const rem=r.headers.get('x-requests-remaining'),last=r.headers.get('x-requests-last');loadFeed(txt,'the Odds API');
+  if(rem!=null){LS.set('cfpats_credits',{rem,last,ts:Date.now()});$('#ostat').textContent+=` ${rem} credits left (this call used ${last}).`}
+ }catch(e){if(e.api){$('#ostat').textContent=e.message+(/401/.test(e.message)?' Check the key or your remaining credits.':'')}
+  else{$('#ostat').textContent=IN_CLAUDE?'This copy of the board runs inside Claude, which blocks outside requests. Use the paste fallback below, or open dp9291-sys.github.io/nfl-board/cfp/ for one-tap refresh.':'The odds request did not go through (network or browser block). Try again, or use the fallback below.';$('#ofallback').open=true;$('#ofeed').href=feedURL(k)}}
+ finally{$('#oRefresh').disabled=false}}
 function firstSeen(id){for(const sn of SNAPS){const x=sn.g[id];if(x&&x.L!=null)return{L:x.L,tot:x.tot,ts:sn.ts}}return null}
 async function saveSnaps(){const body={snaps:SNAPS.slice(-80)};LS.set('cfpats_odds',body);if(oddsDoc){try{await oddsDoc.set(body)}catch(e){}}}
 function loadFeed(txt,source,quiet){try{const{out,ts,matched,extra}=parseFeed(txt);LIVE=out;EXTRA=extra;
@@ -247,9 +260,24 @@ let WX={},wxDoc=null;
 const dateIn=(iso,tz)=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso))}catch(e){return ''}};
 function wxText(g){const si=siteOf(g);if(si&&si.site.dome)return'dome';const w=WX[g.game_id];if(!w)return'';return `${w.temp}° · wind ${w.wind} mph${w.precip>=40?` · ${w.snow>=40?'snow':'precip'} ${w.precip}%`:''}`}
 function wxErr(e){const c=e&&e.code;return c==='needs_reauth'?'Reconnect AccuWeather in claude.ai Settings → Connectors, then press again.':c==='server_not_connected'?'Add the AccuWeather connector in claude.ai Settings → Connectors, then press again.':c==='approval_required'?'AccuWeather needs your OK: press again and allow it when Claude asks.':c==='not_in_manifest'?'AccuWeather is turned off for this page. Turn it back on from the page\'s connector settings.':c==='blocked_by_policy'?'Your organization blocks AccuWeather for this page.':c==='selection_required'?'Choose which AccuWeather connector to use when Claude asks, then press again.':`AccuWeather didn't answer (${esc(c||'error')}). Try again in a minute.`}
-async function refreshWx(){const st=$('#wxstat'),btn=$('#wxbtn');let mcp=null;
+async function refreshWxOM(){const st=$('#wxstat'),now=Date.now();let got=0,later=[],domes=new Set(),fails=0,blocked=false;
+ const list=[];for(const g of allGames()){const si=siteOf(g);if(!si)continue;const s=si.site;if(s.dome){domes.add(g.home+g.away);continue}if(s.lat==null||s.lon==null)continue;const d=(Date.parse(g.kickoff)-now)/864e5;if(d<-.2)continue;if(d>15.5){later.push(g);continue}list.push({g,s})}
+ const cache={};
+ for(const{g,s}of list){const key=s.lat+','+s.lon;let H=cache[key];
+  if(!H){try{const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${s.lat}&longitude=${s.lon}&hourly=temperature_2m,apparent_temperature,wind_speed_10m,wind_gusts_10m,precipitation_probability,snowfall&wind_speed_unit=mph&temperature_unit=fahrenheit&timezone=GMT&forecast_days=16`);if(!r.ok){fails++;continue}H=cache[key]=(await r.json()).hourly}catch(e){if(!got&&!fails){blocked=true;break}fails++;continue}}
+  const ko=new Date(g.kickoff).toISOString().slice(0,13),i0=(H.time||[]).findIndex(t=>t.startsWith(ko));if(i0<0)continue;const ix=[i0,i0+1,i0+2].filter(i=>i<H.time.length);
+  const av=k=>ix.reduce((a,i)=>a+(+H[k][i]||0),0)/ix.length,mx=k=>Math.max(...ix.map(i=>+H[k][i]||0)),snowcm=ix.reduce((a,i)=>a+(+H.snowfall[i]||0),0);
+  const wind=Math.round(av('wind_speed_10m')),pp=Math.round(mx('precipitation_probability')),temp=Math.round(av('temperature_2m'));
+  WX[g.game_id]={ts:Date.now(),src:'Open-Meteo',part:'kickoff to +2 h',temp,feel:Math.round(av('apparent_temperature')),wind,dir:'',gust:Math.round(mx('wind_gusts_10m')),precip:pp,snow:snowcm>0.1?pp:0,
+   phrase:[snowcm>0.1?'snow':pp>=50?'rain likely':pp>=25?'chance of rain':'',wind>=15?'windy':wind>=10?'breezy':'',temp<=32?'freezing':''].filter(Boolean).join(', ')||'fair'};got++}
+ if(blocked)return false;
+ LS.set('cfpats_wx',WX);if(wxDoc){try{await wxDoc.set({wx:WX})}catch(e){}}
+ const msg=[];if(got)msg.push(`Open-Meteo forecasts updated for ${got} outdoor game${got>1?'s':''}.`);if(later.length)msg.push(`${later.length} game${later.length>1?'s are':' is'} more than 16 days out.`);if(domes.size)msg.push(`${domes.size} indoor game${domes.size>1?'s':''} skipped.`);if(fails)msg.push(`${fails} forecast${fails>1?'s':''} failed; try again.`);if(!msg.length)msg.push('No outdoor games inside the forecast window.');
+ st.textContent=msg.join(' ');render();return true}
+async function refreshWx(){$('#wxbtn').disabled=true;$('#wxstat').textContent='Pulling forecasts…';let ok=false;try{ok=await refreshWxOM()}catch(e){ok=false}$('#wxbtn').disabled=false;if(ok)return;return refreshWxAccu()}
+async function refreshWxAccu(){const st=$('#wxstat'),btn=$('#wxbtn');let mcp=null;
  try{mcp=window.claude?.use?await claude.use('mcp'):null}catch(e){mcp=null}
- if(!mcp){st.textContent='Weather works when this board is open inside Claude with the AccuWeather connector added.';return}
+ if(!mcp){st.textContent='Forecast service unreachable. Check your connection and try again.';return}
  btn.disabled=true;st.textContent='Pulling AccuWeather forecasts…';
  const now=Date.now(),jobs={},later=[],domes=[];
  for(const g of allGames()){const si=siteOf(g);if(!si)continue;const s=si.site;if(s.dome){domes.push(g.home);continue}if(!s.wx_key)continue;const d=(Date.parse(g.kickoff)-now)/864e5;if(d<-.2)continue;if(d>9.6){later.push(g);continue}(jobs[s.wx_key]=jobs[s.wx_key]||[]).push({g,s})}
@@ -347,7 +375,7 @@ function panelHTML(g,r){const a=adj(g),f=v=>(v>=0?'+':'−')+Math.abs(v).toFixed
  <tr class="tot"><td>Projection (${esc(g.home)} margin)</td><td>${f(r.proj)}</td></tr>
  <tr><td>${esc(g.home)} covers / push / ${esc(g.away)} covers at ${esc(lineLabel(g,r.best.L))}</td><td>${pct(r.best.q.h)} / ${pct(r.best.q.push)} / ${pct(r.best.q.a)}</td></tr>
  <tr><td>EV ${esc(g.home)} / ${esc(g.away)} at that book</td><td>${(r.best.eh*100).toFixed(1).replace('-','−')}% / ${(r.best.ea*100).toFixed(1).replace('-','−')}%</td></tr></table>
- <p class="note">Scoring environment: total ${r.tot??'—'}${r.windy?` → ${r.totEff} after wind`:''} (${r.grp==='lo'?'low: more games land on 3 and 7':'normal'}).${r.wx?` Forecast (${r.wx.part}): ${esc(r.wx.phrase)}, ${r.wx.temp}°F (feels ${r.wx.feel}°), wind ${esc(r.wx.dir)} ${r.wx.wind} mph, gusts ${r.wx.gust}, precipitation ${r.wx.precip}%${r.wx.snow?` (snow ${r.wx.snow}%)`:''}. Pulled ${esc(ago(r.wx.ts))} from AccuWeather. Wind of 10+ mph trims the total used for key numbers by 1.5 points; weather never moves the side by itself.`:(siteOf(g)?.site.dome?' Indoors.':' No forecast yet: press Refresh weather once the game is within 10 days.')}${h.trend!=null&&aw.trend!=null?` Watch, not used: rating trend ${esc(g.home)} ${sgn(h.trend)} vs ${esc(g.away)} ${sgn(aw.trend)}. Improving teams covered more often before 2026 (t = 2.4) but not this season, so it stays out of the projection.`:''}</p>
+ <p class="note">Scoring environment: total ${r.tot??'—'}${r.windy?` → ${r.totEff} after wind`:''} (${r.grp==='lo'?'low: more games land on 3 and 7':'normal'}).${r.wx?` Forecast (${esc(r.wx.part)}): ${esc(r.wx.phrase)}, ${r.wx.temp}°F (feels ${r.wx.feel}°), wind ${r.wx.dir?esc(r.wx.dir)+' ':''}${r.wx.wind} mph, gusts ${r.wx.gust}, precipitation ${r.wx.precip}%${r.wx.snow?` (snow ${r.wx.snow}%)`:''}. Pulled ${esc(ago(r.wx.ts))} from ${esc(r.wx.src||'AccuWeather')}. Wind of 10+ mph trims the total used for key numbers by 1.5 points; weather never moves the side by itself.`:(siteOf(g)?.site.dome?' Indoors.':' No forecast yet: press Refresh weather once the game is within 10 days.')}${h.trend!=null&&aw.trend!=null?` Watch, not used: rating trend ${esc(g.home)} ${sgn(h.trend)} vs ${esc(g.away)} ${sgn(aw.trend)}. Improving teams covered more often before 2026 (t = 2.4) but not this season, so it stays out of the projection.`:''}</p>
  ${booksHTML(g,r)}${moveHTML(g,r)}
  <h3 style="margin-top:16px">Your news</h3>
  <div class="adj" data-g="${esc(g.game_id)}">
@@ -438,6 +466,7 @@ $('#board').addEventListener('click',e=>{const t=e.target.closest('button');if(!
  else if(t.dataset.clr){delete ADJ[t.dataset.clr];refreshGame(t.dataset.clr)}
  else if(t.dataset.log){const g=allGames().find(x=>x.game_id===t.dataset.log),r=calc(g);
   saveBet({id:'b'+Date.now(),ts:Date.now(),rd:g.round,game:g.game_id,team:r.team,opp:r.team===g.home?g.away:g.home,line:r.line,odds:r.best.pr,book:r.best.book,stake:Math.max(1,Math.round(r.stake||S.bank*.01)),p:r.pw,close:'',res:''});toast('Bet logged below')}});
+$('#oRefresh').addEventListener('click',()=>{refreshLines()});
 $('#okey').addEventListener('input',e=>{const k=e.target.value.trim();$('#ofeed').href=k?feedURL(k):'#';LS.set('cfpats_okey',k)});
 $('#ofeed').addEventListener('click',e=>{if(!$('#okey').value.trim()){e.preventDefault();toast('Enter your API key first')}});
 $('#opaste').addEventListener('paste',()=>setTimeout(()=>{const v=$('#opaste').value.trim();if(v)loadFeed(v,'paste')},0));
@@ -458,7 +487,9 @@ fetch('cfp.json').then(r=>r.json()).then(d=>{D=d;
  $('#k').value=S.k;$('#stOn').value=S.stOn;$('#restOn').value=S.restOn;$('#altOn').value=S.altOn??1;$('#anchor').value=S.anchor;$('#bank').value=S.bank;$('#kf').value=S.kf;$('#kv').textContent=(+S.k).toFixed(2)+(S.k==0?' (tested default)':'');
  ADJ=LS.get('cfpats_adj',{});WX=LS.get('cfpats_wx',{});SNAPS=(LS.get('cfpats_odds',{snaps:[]}).snaps)||[];
  $('#asof').textContent=`Ratings use every game through ${D.data_through}; written cases and news as of ${D.generated}.`;
- const k0=LS.get('cfpats_okey','');if(k0){$('#okey').value=k0;$('#ofeed').href=feedURL(k0)}
+ let k0=LS.get('cfpats_okey','');if(!k0){try{const raw=localStorage.getItem('nflats_okey');if(raw){try{k0=JSON.parse(raw)}catch(e){k0=raw}}if(k0)LS.set('cfpats_okey',k0)}catch(e){}}
+ if(k0){$('#okey').value=k0;$('#ofeed').href=feedURL(k0)}
+ const cr=LS.get('cfpats_credits',null);if(cr&&cr.rem!=null)$('#ostat').textContent+=` ${cr.rem} credits left as of ${ago(cr.ts)}.`;
  const last=LS.get('cfpats_live',null);if(last&&last.txt)loadFeed(last.txt,'saved',true);
  render();renderRatings();renderBacktest();BETS=LS.get('cfpats_bets',[]);renderLog();
  $('#store').textContent='Saved in this browser until your account storage connects.';
