@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CFP ATS Board</title>
+<meta name="claude:search" content="A College Football Playoff against-the-spread board that prices every playoff game from live sportsbook lines. Each game gets a recommended side, an A, B or Lean confidence tier from expected value, and a written rationale. Paste an Odds API feed, adjust for injuries and opt-outs, track bets and closing-line value. Looks like a printed sportsbook betting sheet in cobalt and black.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a sharp bettor's playoff worksheet: clinical, honest, numbers first.
+   IDEA: the printed sportsbook sheet for bowl season, redone as a live board you can mark up.
+   PICTURE: the board of playoff games itself, each row pricing a side live, with the bracket beneath.
+   COLOUR and TYPE: white paper, cobalt header field, ink black, signal red for "against"; Barlow Condensed numerals + Barlow.
+   LAYOUT: cobalt band with the finding, controls strip, live odds, board, bracket, team ratings, backtest, bet log, method. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0f1a);--ink:light-dark(#0f1420,#e9edf6);--mut:light-dark(#596173,#9aa3b8);
+--cob:light-dark(#1b3fa6,#2446b0);--cob2:light-dark(#e9eefb,#121a33);--line:light-dark(#dde2ec,#262f47);--red:light-dark(#c8341a,#ff7059);
+--good:light-dark(#1b3fa6,#8fb0ff);--card:light-dark(#fafbfe,#10172b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3,.num{font-family:"Barlow Condensed",Barlow,sans-serif}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 10px;text-wrap:balance;font-weight:700}
+h2{font-size:32px;line-height:1.05;margin:0 0 8px;font-weight:700}h3{font-size:22px;margin:0 0 6px}
+.mut{color:var(--mut)}.small{font-size:14px}.pos{color:var(--good)}.neg{color:var(--red)}
+.note{font-size:14px;color:var(--mut);margin-top:8px}.scroll{overflow-x:auto}
+label{font-size:14px;color:var(--mut);display:block}
+input,select,button{font:16px Barlow,sans-serif;color:var(--ink)}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 10px;min-height:44px}
+input[type=number]{width:96px}input[type=range]{padding:0;min-height:44px;width:180px;accent-color:var(--cob)}
+button{min-height:44px;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+button.pri{background:var(--cob);color:#fff;border-color:var(--cob)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 14px Barlow;color:var(--mut);text-align:left;padding:8px 6px;border-bottom:2px solid var(--ink);white-space:nowrap}
+.t td{padding:8px 6px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}.t td.r,.t th.r{text-align:right}
+.kpis{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:18px}.kpi b{display:block;font:700 40px/1 "Barlow Condensed","Arial Narrow",sans-serif}.kpi span{font-size:14px}
+.empty{padding:16px;border:1px dashed var(--line);border-radius:8px;color:var(--mut)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+
+<style>.hero{background:var(--cob);color:#fff}.hero p{max-width:780px;margin:6px 0;color:#dfe6fb}.hero .kpi span{color:#c9d5f7}</style>
+<header class="hero band"><div class="wrap">
+<h1 id="title">CFP board loading…</h1>
+<p id="sub">Every College Football Playoff game gets a side, a confidence tier and a written case. The number starts from the betting market, then adds only what held up in testing: special teams and rest from 11 seasons of bowl and playoff games, plus three college-only angles (altitude, body clock, warm-weather teams in the cold). Cover odds come from real college final margins, so 3, 7, 10 and 14 are priced in. Your injury and opt-out news goes on top.</p>
+<div class="kpis" id="kpis"></div>
+</div></header>
+
+<style>.ctrl{background:var(--cob2);border-bottom:1px solid var(--line);padding:14px max(5vw,16px)}.ctrl .wrap{display:flex;flex-wrap:wrap;gap:14px 26px;align-items:end}</style>
+<div class="ctrl"><div class="wrap">
+<div><label for="k">Trust in ratings line: <b id="kv"></b></label><input type="range" id="k" min="0" max="1" step="0.05"></div>
+<div><label for="stOn">Special teams</label><select id="stOn"><option value="1">On (tested)</option><option value="0">Off</option></select></div>
+<div><label for="restOn">Rest / rust</label><select id="restOn"><option value="1">On (tested)</option><option value="0">Off</option></select></div>
+<div><label for="altOn">College angles</label><select id="altOn"><option value="1">On (tested)</option><option value="0">Off</option></select></div>
+<div><label for="anchor">Market anchor</label><select id="anchor"><option value="pin">Pinnacle when posted</option><option value="cons">Consensus median</option></select></div>
+<div><label for="bank">Bankroll ($)</label><input type="number" id="bank" step="50" value="1000"></div>
+<div><label for="kf">Kelly fraction</label><select id="kf"><option value="0.125">1/8</option><option value="0.25" selected>1/4</option><option value="0.5">1/2</option></select></div>
+<div><label for="sort">Sort</label><select id="sort"><option value="time">Kickoff</option><option value="ev">Best EV</option></select></div>
+<button id="reset">Reset adjustments</button>
+</div></div>
+
+<style>.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:8px}
+textarea{font:14px ui-monospace,monospace;width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--bg);color:var(--ink);min-height:44px}
+.btnlink{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:6px;border:1px solid var(--cob);color:var(--good);text-decoration:none;font-weight:600}</style>
+<section class="band" style="padding-top:18px;padding-bottom:6px"><div class="wrap">
+<h2 style="font-size:26px">Live odds and weather</h2>
+<div class="row" style="margin-top:0">
+ <label>Your Odds API key (kept in this browser only)<input type="password" id="okey" autocomplete="off" spellcheck="false" style="width:260px"></label>
+ <button id="oRefresh" class="pri" type="button">Refresh lines</button>
+ <button id="wxbtn" type="button">Refresh weather</button>
+</div>
+<p class="note" id="ostat">No live odds loaded. The board is using lines published Dec 6–7. Each refresh costs about 4 credits (US and EU books, spreads and totals). Quarterfinal and later games appear on their own once books post them.</p>
+<p class="note" id="wxstat">Weather: Open-Meteo forecasts for outdoor stadiums, up to 16 days out (or your AccuWeather connector when the board is opened inside Claude).</p>
+<details id="ofallback" style="margin-top:6px"><summary class="small"><b>Fallback: paste the feed by hand</b></summary>
+<div class="row"><a id="ofeed" class="btnlink" href="#" target="_blank" rel="noopener">Open college odds feed ↗</a>
+ <label class="btnlink" style="cursor:pointer">Load a saved .json<input type="file" id="ofile" accept=".json,application/json" style="display:none"></label></div>
+<label style="margin-top:10px">Paste the feed here: select all in the tab that opened, copy, paste<textarea id="opaste" rows="2" placeholder='[{"id":"…","sport_key":"americanfootball_ncaaf","home_team":"BYU Cougars", …}]'></textarea></label>
+</details>
+</div></section>
+
+<style>.board{border-top:2px solid var(--ink)}.g{border-bottom:1px solid var(--line)}
+.g>summary,.hd{display:grid;grid-template-columns:92px minmax(0,1.5fr) repeat(3,minmax(0,.75fr)) minmax(0,1.5fr) 84px;gap:10px;align-items:center;padding:12px 4px}
+.hd{padding:8px 4px;font-size:13px;color:var(--mut)}
+.g>summary{list-style:none;cursor:pointer}.g>summary::-webkit-details-marker{display:none}.g>summary:hover{background:var(--cob2)}
+.mt{font:700 24px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}.mt small{font:500 14px Barlow;color:var(--mut);display:block}
+.ln{font:600 20px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;white-space:nowrap}.ln small{display:block;font:500 13px Barlow;color:var(--mut)}
+.pick{font:700 22px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}.pick small{display:block;font:500 14px Barlow;color:var(--mut)}
+.tag{font:700 16px "Barlow Condensed","Arial Narrow",sans-serif;text-align:center;border-radius:4px;padding:6px 0;border:2px solid var(--line)}
+.tag.a{background:var(--cob);color:#fff;border-color:var(--cob)}.tag.b{border-color:var(--cob);color:var(--good)}.tag.lean{color:var(--mut)}.tag.coin{border-style:dashed;font-size:14px}
+.panel{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px;padding:6px 4px 24px}
+.why{border-left:4px solid var(--cob);padding:2px 0 2px 16px}.why p{margin:8px 0;max-width:72ch}.why .head{font:700 22px/1.2 "Barlow Condensed",sans-serif;margin:0}
+.verdict{background:var(--cob2);border-radius:8px;padding:12px 14px;margin:12px 0}.flip{border-left:4px solid var(--red);padding:4px 0 4px 12px;margin:10px 0}
+.bd{width:100%;border-collapse:collapse;font-size:15px}.bd td{padding:5px 0;border-bottom:1px dotted var(--line)}.bd td+td{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:10px}
+.bd tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:600}.bd td.best{font-weight:700;color:var(--good)}
+.adj{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.adj fieldset{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0}.adj legend{font:700 18px "Barlow Condensed",sans-serif;padding:0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chips button{min-height:36px;padding:4px 9px;font-size:14px}
+ul.tight{margin:6px 0;padding-left:20px}ul.tight li{margin:3px 0}
+@media(max-width:860px){.panel{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.hd{display:none}.g>summary{grid-template-columns:minmax(0,1fr) 76px;row-gap:4px}
+ .g>summary .c-time{grid-column:1/-1;font-size:13px}.g>summary .c-mt{grid-column:1}.g>summary .c-mk{grid-column:2;grid-row:2;text-align:right;font-size:17px}
+ .g>summary .c-pk{grid-column:1}.g>summary .tag{grid-column:2}.g>summary .c-rt,.g>summary .c-pj{display:none}.adj{grid-template-columns:minmax(0,1fr)}}</style>
+<section class="band" style="padding-top:12px"><div class="wrap">
+<div class="hd" aria-hidden="true"><span>Kickoff (ET)</span><span>Matchup</span><span>Market</span><span class="c-rt">Ratings line</span><span class="c-pj">Projection</span><span>Pick at best price</span><span>Tier</span></div>
+<div class="board" id="board"></div>
+<p class="note">Open a game for the written case, every book's line, the team comparison and your injury and opt-out adjustments. Lines are shown in sportsbook form (negative = favourite). COIN FLIP marks a Lean whose projection is within half a point of the line. <span id="asof"></span></p>
+</div></section>
+
+<style>.brk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.bc{border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--card)}
+.bc h3{margin:0}.bc .seed{font:700 15px Barlow;color:var(--mut)}.vs{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;margin-top:8px;font-size:15px}
+@media(max-width:900px){.brk{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.brk{grid-template-columns:minmax(0,1fr)}}</style>
+<section class="band" style="background:var(--cob2)"><div class="wrap">
+<h2>Quarterfinal lookahead</h2>
+<p class="mut" style="max-width:820px">Bye teams have gone 1–7 straight up and 2–6 against the spread in the 12-team quarterfinals. The numbers below are this model's ratings line on a neutral field, then shaded for rest (the bye team will have 3½–5 weeks off). They are a starting point only; once books post quarterfinal lines and you paste the feed, those games join the board above with full pricing.</p>
+<div class="brk" id="brk"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Playoff team ratings</h2>
+<p class="mut" style="max-width:860px">Opponent-adjusted through conference championship weekend, garbage time removed. Rating is points better than an average FBS team on a neutral field. Ranks are out of all FBS teams; lower is better. Click a column to sort.</p>
+<div class="scroll"><table class="t" id="rt"></table></div>
+</div></section>
+
+<section class="band" style="background:var(--cob2)"><div class="wrap">
+<h2>Backtest: what beat the closing spread in bowl and playoff games</h2>
+<div id="btCall" style="max-width:860px"></div>
+<h3 style="margin-top:20px">Confidence tiers: results on postseason games, 2017–2025, at −110</h3>
+<div class="scroll"><table class="t stack" id="tiers"></table></div>
+<p class="note" id="tierNote"></p>
+<h3 style="margin-top:22px">This season, replayed (2026 regular season and title games, pre-game information only, closing lines)</h3>
+<div class="scroll"><table class="t stack" id="replay"></table></div>
+<details style="margin-top:8px"><summary class="small"><b>By playoff team</b></summary><div class="scroll"><table class="t stack" id="replayT"></table></div></details>
+<p class="note">Playoff teams beat the spread almost by definition, so the board's record in their games flatters it. The all-FBS rows are the fair test. Indiana (board 4–8) and Tennessee (4–7–1) lost mostly on coin-flip picks, nudges under half a point.</p>
+<h3 style="margin-top:22px">Every signal tested (bowl and playoff games 2015–2025, with late regular season as a cross-check)</h3>
+<div class="scroll"><table class="t stack" id="sigs"></table></div>
+<p class="note">t is the slope t-statistic of cover margin on the signal. "Top third" is the cover rate when the signal was strongest. FDR = survived the Benjamini–Hochberg false-discovery correction at q = 0.10 across all tests. None did; special teams and rest are used because they lean the same way across samples, with weights learned only from earlier seasons and shrunk.</p>
+<h3 style="margin-top:22px">College-only angles (tested on all FBS games 2015–2026; no playoff game has enough cases on its own)</h3>
+<div class="scroll"><table class="t stack" id="angt"></table></div>
+<p class="note">"Raw" is the average cover margin for the favoured side (per 1,000 m climbed for altitude). The weight used is that effect shrunk toward zero by its strength (t²/(t²+4)), learned from seasons before 2026 only. "Walk-forward" counts bets made only in seasons after the rule had qualified on earlier data. These three were found in a scan of 12 college-specific angles, which flatters them; none clears the false-discovery bar on its own.</p>
+<h3 style="margin-top:22px">Playoff and bowl context</h3>
+<div class="scroll"><table class="t stack" id="ctx"></table></div>
+</div></section>
+
+<style>.kpis.log b{color:var(--ink)}</style>
+<section class="band"><div class="wrap">
+<h2>Bet log and closing-line value</h2>
+<p class="mut" style="max-width:820px">Log each bet with the number you got. After kickoff, enter the closing line and result. Beating the close is the earliest honest sign of an edge; 4 to 11 playoff games are far too few for win-loss to mean anything. <span id="store"></span></p>
+<div class="kpis log" id="logk" style="margin:6px 0 14px"></div>
+<div class="scroll"><table class="t stack" id="log"></table></div>
+</div></section>
+
+<style>.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}@media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}</style>
+<section class="band" style="background:var(--cob2)"><div class="wrap">
+<h2>How the pick is made, and what the pros do that this copies</h2>
+<div class="grid2 small">
+<div>
+<p><b>1. Start from the market, preferably the sharp one.</b> Pros treat the closing line as the best estimate available and look for small, specific reasons it's wrong. The board anchors on Pinnacle when your feed has it (it's in the EU region), otherwise the median of every book.</p>
+<p><b>2. Add only what tested.</b> Projection = market + <b id="wst"></b> × special-teams gap (net special-teams EPA per game) + <b id="wrest"></b> × rest-day gap (postseason only) + college-only angles + your news. The angles: <b id="walt"></b> points per 1,000 m a visitor climbs to a home stadium at 1,200 m+ (BYU, Utah, Air Force, Wyoming, Colorado and others), <b id="wbody"></b> against a team playing a 9 a.m. or 10:30 p.m. body-clock kickoff, and <b id="wcold"></b> against a warm-weather team at a cold outdoor site from November to January. All weights were learned from earlier seasons only, then shrunk toward zero.</p>
+<p><b>3. Keep your own power ratings, but don't trust them over the close.</b> The ratings line is a ridge model of opponent-adjusted EPA, success rate, explosiveness, havoc, finishing drives, field position, turnovers, special teams and a talent prior. In bowl and playoff games it missed by <span id="maeS"></span> points on average vs the market's <span id="maeM"></span>, so its trust starts at 0. Use the slider to blend it in.</p>
+<p><b>4. Price the key numbers.</b> College margins are flatter than the NFL's but 3 (9.3% of games), 7 (7.9%), 10 and 14 still matter. Cover odds use a smooth curve around the projection multiplied by real key-number weights, fitted separately for low (&lt;48) and normal totals.</p>
+</div><div>
+<p><b>5. Shop every number.</b> The pick is the side and book with the highest expected value at its posted price. Tier A is EV 5%+, Tier B 3–5%, and anything less is a Lean: still the better side, but not a bet at that price.</p>
+<p><b>6. Win the information race.</b> Bowl-season pros spend most of their time on who will actually play: opt-outs, portal entries, injuries, coaches leaving. Those aren't in any historical data, so each game has news inputs with typical college point values. Only add news the line hasn't already moved for.</p>
+<p><b>7. Size with fractional Kelly and track closing-line value.</b> Stakes appear only for A and B tiers, capped at 3% of bankroll. The log measures whether your numbers beat the close.</p>
+<p><b>Weather.</b> Refresh weather pulls Open-Meteo hourly forecasts for outdoor stadiums, averaged over the first three hours from kickoff (inside Claude it uses your AccuWeather connector instead). Wind of 10 mph or more trims the total used for key numbers by 1.5 points, the same rule as the NFL board; it isn't separately tested on college data, so it never moves the side on its own.</p>
+<p><b>Refresh schedule.</b> Ratings, news and written cases are rebuilt before the first round, after each round is set, and before the semifinals and title game. Lines are yours to pull any time.</p>
+</div></div>
+<h3 style="margin-top:18px">Sources</h3><ul class="tight small" id="srcs"></ul>
+</div></section>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.opacity=0,1800)};
+const CHIPS=[["QB→backup","4.0"],["WR1",".8"],["RB1",".5"],["TE1",".4"],["LT",".6"],["Other OL",".4"],["Edge",".8"],["DT",".5"],["CB1",".7"],["Safety",".4"],["LB",".4"],["Kicker",".4"],["Coordinator gone","1.0"]];
+let D,S,ADJ={},BETS=[],dbCol=null,LIVE={},SNAPS=[],EXTRA=[],oddsDoc=null;
+const fmtS=x=>Math.abs(x)<.05?'PK':(x>0?'+':'−')+String(Math.round(Math.abs(x)*10)/10);
+const pct=x=>(100*x).toFixed(1)+'%';
+const odds=o=>o>0?'+'+o:String(o).replace('-','−');
+const payout=o=>o>0?o/100:100/Math.abs(o);
+const sgn=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(1);
+const lineLabel=(g,L)=>L>=0?`${g.home} ${fmtS(-L)}`:`${g.away} ${fmtS(L)}`; // L = expected home margin
+const med=a=>{const v=a.filter(x=>x!=null&&isFinite(x)).sort((x,y)=>x-y);if(!v.length)return null;const m=v.length>>1;return v.length%2?v[m]:(v[m-1]+v[m])/2};
+const ago=ts=>{const m=Math.round((Date.now()-ts)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(ts).toLocaleDateString()};
+const etTime=iso=>new Date(iso).toLocaleString('en-US',{timeZone:'America/New_York',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const days=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/86400000);
+
+/* ---------- cover odds ---------- */
+function pmfAt(tab,mu){mu=Math.max(-35,Math.min(35,mu));const lo=Math.floor(mu*2)/2,hi=Math.min(lo+.5,35),f=hi===lo?0:(mu-lo)/.5;
+ const a=tab[(lo+0).toFixed(1)],b=tab[(hi+0).toFixed(1)];return a.map((v,i)=>(1-f)*v+f*b[i])}
+const gt=(p,L)=>p.reduce((s,v,i)=>s+(i-60>L?v:0),0);
+const at=(p,L)=>Number.isInteger(L)&&L>=-60&&L<=60?p[L+60]:0;
+function cover(mu,L,grp){const tab=D.pmf[grp];const pM=pmfAt(tab,mu),pL=pmfAt(tab,L);const push=at(pM,L),push0=at(pL,L);
+ let h=(1-push0)/2+gt(pM,L)-gt(pL,L);h=Math.min(.995,Math.max(.005,h));return{h,push,a:Math.max(.005,1-h-push)}}
+
+/* ---------- teams and games ---------- */
+const TEAMS=()=>D.teams;
+function teamFromFeed(n){n=String(n||'').replace(/\s*\(FL\)\s*/,' ').replace(/\s+/g,' ').trim().toLowerCase();for(const[t,v]of Object.entries(TEAMS()))if(v.odds_name.toLowerCase()===n)return t;return null}
+function allGames(){return D.games.concat(EXTRA)}
+function lastPlayed(team,before){let d=D.teams[team].last_game;for(const g of allGames()){if((g.home===team||g.away===team)&&Date.parse(g.kickoff)<Date.parse(before)&&Date.parse(g.kickoff)>Date.parse(d))d=g.kickoff}return d}
+function ratingsLine(h,a){const k=h<a?h+'|'+a:a+'|'+h;const v=D.ratings_pairs[k];return v==null?0:(h<a?v:-v)}
+function roundOf(iso){const t=Date.parse(iso);if(t<Date.parse('2026-12-25'))return'First Round';if(t<Date.parse('2027-01-08'))return'Quarterfinal';if(t<Date.parse('2027-01-20'))return'Semifinal';return'National Championship'}
+function restOf(g){if(g.rest_h!=null)return{h:g.rest_h,a:g.rest_a};return{h:days(lastPlayed(g.home,g.kickoff),g.kickoff),a:days(lastPlayed(g.away,g.kickoff),g.kickoff)}}
+
+/* ---------- odds feed ---------- */
+const toAm=x=>{x=+x;if(!isFinite(x))return null;if(Math.abs(x)>=100)return Math.round(x);if(x<=1)return null;return x>=2?Math.round((x-1)*100):Math.round(-100/(x-1))};
+function feedURL(k){return 'https://api.the-odds-api.com/v4/sports/americanfootball_ncaaf/odds/?apiKey='+encodeURIComponent(k)+'&regions=us,eu&markets=spreads,totals&oddsFormat=american'}
+function parseFeed(txt){let j;try{j=JSON.parse(txt)}catch(e){throw new Error('That isn\'t valid JSON. Copy the whole page from the feed tab.')}
+ if(j&&j.message&&!Array.isArray(j))throw new Error('The API said: '+String(j.message).slice(0,160));
+ const evs=Array.isArray(j)?j:Array.isArray(j.data)?j.data:null;if(!evs)throw new Error('No games found in that feed.');
+ const out={},extra=[];let maxTs=0,matched=0;
+ for(const ev of evs){const fh=teamFromFeed(ev.home_team),fa=teamFromFeed(ev.away_team);if(!fh||!fa)continue;
+  let g=D.games.find(x=>(x.home===fh&&x.away===fa)||(x.home===fa&&x.away===fh));
+  if(!g){const ko=String(ev.commence_time||'');if(Date.parse(ko)<Date.parse('2026-12-17'))continue;
+   const d_st=+(D.teams[fh].st_pg-D.teams[fa].st_pg).toFixed(2);
+   g={game_id:'ev_'+String(ev.id||fh+fa),round:roundOf(ko),kickoff:ko,venue:'',city:'',tv:'',neutral:true,home:fh,away:fa,d_st,ratings_line:ratingsLine(fh,fa),write:null,fallback:null};extra.push(g)}
+  matched++;const flip=g.home!==fh;const books=[];
+  for(const bk of (ev.bookmakers||[])){let L=null,oh=null,oa=null,tot=null;const t=Date.parse(bk.last_update||'');if(t>maxTs)maxTs=t;
+   for(const mk of (bk.markets||[])){
+    if(mk.key==='spreads')for(const o of mk.outcomes||[]){const tm=teamFromFeed(o.name);if(tm===g.home){L=-(+o.point);oh=toAm(o.price)}else if(tm===g.away){oa=toAm(o.price);if(L==null)L=+o.point}}
+    if(mk.key==='totals')for(const o of mk.outcomes||[]){if(o.name==='Over')tot=+o.point}}
+   if(L!=null||tot!=null)books.push({key:String(bk.key||''),title:String(bk.title||bk.key||'Book'),L,oh,oa,tot})}
+  if(!books.length)continue;const pin=books.find(b=>b.key==='pinnacle');
+  out[g.game_id]={books,cons:med(books.map(b=>b.L)),tot:med(books.map(b=>b.tot)),pin:pin&&pin.L!=null?pin.L:null}}
+ if(!matched)throw new Error('No playoff games found in that feed. Check that it is the college (americanfootball_ncaaf) feed.');
+ const ts=maxTs||Date.now();for(const k in out)out[k].ts=ts;return{out,ts,matched,extra}}
+const IN_CLAUDE=!/github\.io$/.test(location.hostname);
+async function refreshLines(){const k=$('#okey').value.trim();if(!k){toast('Enter your API key first');$('#okey').focus();return}
+ $('#ostat').textContent='Pulling lines…';$('#oRefresh').disabled=true;
+ try{const r=await fetch(feedURL(k),{cache:'no-store'});const txt=await r.text();
+  if(!r.ok){let m=txt;try{m=JSON.parse(txt).message||txt}catch(e){}throw Object.assign(new Error(`Odds API error ${r.status}: ${String(m).slice(0,200)}`),{api:true})}
+  const rem=r.headers.get('x-requests-remaining'),last=r.headers.get('x-requests-last');loadFeed(txt,'the Odds API');
+  if(rem!=null){LS.set('cfpats_credits',{rem,last,ts:Date.now()});$('#ostat').textContent+=` ${rem} credits left (this call used ${last}).`}
+ }catch(e){if(e.api){$('#ostat').textContent=e.message+(/401/.test(e.message)?' Check the key or your remaining credits.':'')}
+  else{$('#ostat').textContent=IN_CLAUDE?'This copy of the board runs inside Claude, which blocks outside requests. Use the paste fallback below, or open dp9291-sys.github.io/nfl-board/cfp/ for one-tap refresh.':'The odds request did not go through (network or browser block). Try again, or use the fallback below.';$('#ofallback').open=true;$('#ofeed').href=feedURL(k)}}
+ finally{$('#oRefresh').disabled=false}}
+function firstSeen(id){for(const sn of SNAPS){const x=sn.g[id];if(x&&x.L!=null)return{L:x.L,tot:x.tot,ts:sn.ts}}return null}
+async function saveSnaps(){const body={snaps:SNAPS.slice(-80)};LS.set('cfpats_odds',body);if(oddsDoc){try{await oddsDoc.set(body)}catch(e){}}}
+function loadFeed(txt,source,quiet){try{const{out,ts,matched,extra}=parseFeed(txt);LIVE=out;EXTRA=extra;
+  const sn={ts,g:Object.fromEntries(Object.entries(out).map(([k,v])=>[k,{L:v.cons,tot:v.tot,pin:v.pin}]))};
+  if(!quiet&&(!SNAPS.length||SNAPS[SNAPS.length-1].ts!==ts)){SNAPS.push(sn);saveSnaps()}
+  if(!quiet)LS.set('cfpats_live',{txt:txt.length<900000?txt:null});
+  $('#ostat').textContent=quiet?`Showing your last odds pull (${ago(ts)}). Pull again for fresh prices.`:`Live odds loaded from ${source}: ${matched} playoff game${matched>1?'s':''}${extra.length?` (${extra.length} new matchup${extra.length>1?'s':''} added)`:''}, last book update ${new Date(ts).toLocaleString()}. ${SNAPS.length} pull${SNAPS.length>1?'s':''} saved for movement.`;
+  $('#opaste').value='';render();if(!quiet)toast('Live odds loaded')}catch(e){$('#ostat').textContent=e.message;if(!quiet)toast('Could not read that feed')}}
+
+/* ---------- college-only angles ---------- */
+function partsIn(iso,tz){try{const p=new Intl.DateTimeFormat('en-US',{timeZone:tz,month:'numeric',hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(new Date(iso));const v=t=>+p.find(x=>x.type===t).value;return{h:(v('hour')%24)+v('minute')/60,m:v('month')}}catch(e){return null}}
+function siteOf(g){if(g.site)return{site:g.site,neutral:!!g.neutral};const b=D.bracket.find(x=>Math.abs(Date.parse(x.kickoff)-Date.parse(g.kickoff))<4*3600e3);return b?{site:b.site,neutral:true}:null}
+function anglesOf(g){const out={alt:0,body:0,cold:0,notes:[]};const si=siteOf(g),T=D.teams,W=D.weights;if(!si||!+S.altOn)return out;const st=si.site,h=T[g.home],a=T[g.away];if(!h||!a)return out;
+ if(!si.neutral&&st.elev>=1200){const b=(Math.max(0,st.elev-a.elev)-Math.max(0,st.elev-h.elev))/1000;if(b){out.alt=W.alt*b;out.notes.push(`${b>0?g.away:g.home} climbs ${Math.round(Math.abs(b)*1000).toLocaleString()} m (${Math.round(Math.abs(b)*3281).toLocaleString()} ft) to a ${st.elev.toLocaleString()} m stadium`)}}
+ const v=partsIn(g.kickoff,st.tz);if(v){const flag=t=>{const p=partsIn(g.kickoff,t.tz);if(!p)return 0;let d=v.h-p.h;if(d>12)d-=24;if(d<-12)d+=24;return(d>=2&&p.h<11.5)||(d<=-2&&p.h>=21.5)?1:0};
+  const xb=flag(a)-flag(h);if(xb){out.body=W.body*xb;out.notes.push(`${xb>0?g.away:g.home} plays on a body-clock kickoff`)}
+  if([11,12,1].includes(v.m)&&!st.dome&&st.lat>=39){const xc=(a.warm?1:0)-(h.warm?1:0);if(xc){out.cold=W.cold*xc;out.notes.push(`${xc>0?g.away:g.home} is a warm-weather team at a cold outdoor site`)}}}
+ return out}
+
+/* ---------- weather (AccuWeather connector) ---------- */
+let WX={},wxDoc=null;
+const dateIn=(iso,tz)=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso))}catch(e){return ''}};
+function wxText(g){const si=siteOf(g);if(si&&si.site.dome)return'dome';const w=WX[g.game_id];if(!w)return'';return `${w.temp}° · wind ${w.wind} mph${w.precip>=40?` · ${w.snow>=40?'snow':'precip'} ${w.precip}%`:''}`}
+function wxErr(e){const c=e&&e.code;return c==='needs_reauth'?'Reconnect AccuWeather in claude.ai Settings → Connectors, then press again.':c==='server_not_connected'?'Add the AccuWeather connector in claude.ai Settings → Connectors, then press again.':c==='approval_required'?'AccuWeather needs your OK: press again and allow it when Claude asks.':c==='not_in_manifest'?'AccuWeather is turned off for this page. Turn it back on from the page\'s connector settings.':c==='blocked_by_policy'?'Your organization blocks AccuWeather for this page.':c==='selection_required'?'Choose which AccuWeather connector to use when Claude asks, then press again.':`AccuWeather didn't answer (${esc(c||'error')}). Try again in a minute.`}
+async function refreshWxOM(){const st=$('#wxstat'),now=Date.now();let got=0,later=[],domes=new Set(),fails=0,blocked=false;
+ const list=[];for(const g of allGames()){const si=siteOf(g);if(!si)continue;const s=si.site;if(s.dome){domes.add(g.home+g.away);continue}if(s.lat==null||s.lon==null)continue;const d=(Date.parse(g.kickoff)-now)/864e5;if(d<-.2)continue;if(d>15.5){later.push(g);continue}list.push({g,s})}
+ const cache={};
+ for(const{g,s}of list){const key=s.lat+','+s.lon;let H=cache[key];
+  if(!H){try{const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${s.lat}&longitude=${s.lon}&hourly=temperature_2m,apparent_temperature,wind_speed_10m,wind_gusts_10m,precipitation_probability,snowfall&wind_speed_unit=mph&temperature_unit=fahrenheit&timezone=GMT&forecast_days=16`);if(!r.ok){fails++;continue}H=cache[key]=(await r.json()).hourly}catch(e){if(!got&&!fails){blocked=true;break}fails++;continue}}
+  const ko=new Date(g.kickoff).toISOString().slice(0,13),i0=(H.time||[]).findIndex(t=>t.startsWith(ko));if(i0<0)continue;const ix=[i0,i0+1,i0+2].filter(i=>i<H.time.length);
+  const av=k=>ix.reduce((a,i)=>a+(+H[k][i]||0),0)/ix.length,mx=k=>Math.max(...ix.map(i=>+H[k][i]||0)),snowcm=ix.reduce((a,i)=>a+(+H.snowfall[i]||0),0);
+  const wind=Math.round(av('wind_speed_10m')),pp=Math.round(mx('precipitation_probability')),temp=Math.round(av('temperature_2m'));
+  WX[g.game_id]={ts:Date.now(),src:'Open-Meteo',part:'kickoff to +2 h',temp,feel:Math.round(av('apparent_temperature')),wind,dir:'',gust:Math.round(mx('wind_gusts_10m')),precip:pp,snow:snowcm>0.1?pp:0,
+   phrase:[snowcm>0.1?'snow':pp>=50?'rain likely':pp>=25?'chance of rain':'',wind>=15?'windy':wind>=10?'breezy':'',temp<=32?'freezing':''].filter(Boolean).join(', ')||'fair'};got++}
+ if(blocked)return false;
+ LS.set('cfpats_wx',WX);if(wxDoc){try{await wxDoc.set({wx:WX})}catch(e){}}
+ const msg=[];if(got)msg.push(`Open-Meteo forecasts updated for ${got} outdoor game${got>1?'s':''}.`);if(later.length)msg.push(`${later.length} game${later.length>1?'s are':' is'} more than 16 days out.`);if(domes.size)msg.push(`${domes.size} indoor game${domes.size>1?'s':''} skipped.`);if(fails)msg.push(`${fails} forecast${fails>1?'s':''} failed; try again.`);if(!msg.length)msg.push('No outdoor games inside the forecast window.');
+ st.textContent=msg.join(' ');render();return true}
+async function refreshWx(){$('#wxbtn').disabled=true;$('#wxstat').textContent='Pulling forecasts…';let ok=false;try{ok=await refreshWxOM()}catch(e){ok=false}$('#wxbtn').disabled=false;if(ok)return;return refreshWxAccu()}
+async function refreshWxAccu(){const st=$('#wxstat'),btn=$('#wxbtn');let mcp=null;
+ try{mcp=window.claude?.use?await claude.use('mcp'):null}catch(e){mcp=null}
+ if(!mcp){st.textContent='Forecast service unreachable. Check your connection and try again.';return}
+ btn.disabled=true;st.textContent='Pulling AccuWeather forecasts…';
+ const now=Date.now(),jobs={},later=[],domes=[];
+ for(const g of allGames()){const si=siteOf(g);if(!si)continue;const s=si.site;if(s.dome){domes.push(g.home);continue}if(!s.wx_key)continue;const d=(Date.parse(g.kickoff)-now)/864e5;if(d<-.2)continue;if(d>9.6){later.push(g);continue}(jobs[s.wx_key]=jobs[s.wx_key]||[]).push({g,s})}
+ let got=0,errs=[];
+ for(const[key,list]of Object.entries(jobs)){let r=null;
+  for(let tries=0;tries<2&&!r;tries++){try{r=await mcp.callTool('AccuWeather','widgets-daily-claude',{queryParams:{locationKey:key,unit:'imperial'}},{cache:{staleTime:15*60e3,gcTime:60*60e3}})}catch(e){if(e&&e.retryable&&tries===0){await new Promise(z=>setTimeout(z,(e.retryAfterMs||1500)+Math.random()*800))}else{errs.push(e);break}}}
+  if(!r)continue;const days=(r.payload&&r.payload.dailyForecast)||[];
+  for(const{g,s}of list){const kd=dateIn(g.kickoff,s.tz),day=days.find(x=>String(x.date||'').slice(0,10)===kd);if(!day)continue;
+   const hr=partsIn(g.kickoff,s.tz)?.h??19,part=hr>=16?day.night:day.day;if(!part)continue;const ex=part.extended||{};const num=v=>{const m=String(v??'').match(/(\d+(?:\.\d+)?)/);return m?+m[1]:0};
+   WX[g.game_id]={ts:r.cache?.storedAt||Date.now(),part:hr>=16?'night':'day',temp:Math.round(+part.temperature),feel:Math.round(+(part.realFeelValue??part.temperature)),wind:num(ex.wind),dir:String(ex.wind||'').split(' ')[0],gust:num(ex.gusts),precip:+(part.precipValue||0),snow:+(part.snowProbabilityValue||0),phrase:String(part.longPhrase||part.phrase||'')};got++}}
+ LS.set('cfpats_wx',WX);if(wxDoc){try{await wxDoc.set({wx:WX})}catch(e){}}
+ const msg=[];if(got)msg.push(`Forecasts updated for ${got} outdoor game${got>1?'s':''}.`);if(later.length){const open=new Date(Math.min(...later.map(g=>Date.parse(g.kickoff)))-9.5*864e5);msg.push(`${later.length} game${later.length>1?'s are':' is'} more than 10 days out; forecasts open about ${open.toLocaleDateString('en-US',{month:'short',day:'numeric'})}.`)}
+ if(domes.length)msg.push(`Indoor: ${[...new Set(domes)].length} site${domes.length>1?'s':''}.`);if(errs.length)msg.push(wxErr(errs[0]));if(!msg.length)msg.push('No outdoor games inside the forecast window.');
+ st.textContent=msg.join(' ');btn.disabled=false;render()}
+
+/* ---------- model ---------- */
+function adj(g){return ADJ[g.game_id]||(ADJ[g.game_id]={})}
+function marketOf(g){const lv=LIVE[g.game_id];
+ if(lv){const anc=S.anchor==='pin'&&lv.pin!=null?lv.pin:lv.cons;return{M:anc,src:S.anchor==='pin'&&lv.pin!=null?'Pinnacle':'consensus of '+lv.books.filter(b=>b.L!=null).length+' books',books:lv.books,tot:lv.tot,live:true,cons:lv.cons,pin:lv.pin}}
+ if(g.fallback){const bs=g.fallback.books.map(b=>({key:b.title.toLowerCase(),title:b.title,L:-b.L,oh:null,oa:null,tot:b.tot}));
+  return{M:med(bs.map(b=>b.L)),src:'consensus of published lines, Dec 7',books:bs,tot:med(bs.map(b=>b.tot)),live:false,cons:med(bs.map(b=>b.L)),pin:null}}
+ return{M:null,src:'no line yet',books:[],tot:null,live:false}}
+function calc(g){
+ const a=adj(g),mk=marketOf(g),rs=restOf(g),R=g.ratings_line??ratingsLine(g.home,g.away);
+ const xr=Math.max(-21,Math.min(21,rs.h-rs.a));
+ const stAdj=+S.stOn?D.weights.st*g.d_st:0,restAdj=+S.restOn?D.weights.rest*xr:0;const ang=anglesOf(g),angAdj=ang.alt+ang.body+ang.cold;
+ const inj=-(+a.hInj||0)+(+a.aInj||0),other=+a.other||0,news=inj+other;
+ const M=mk.M==null?R:mk.M;const k=+S.k;const rpart=k*(R-M);
+ const proj=M+rpart+stAdj+restAdj+angAdj+news;
+ const tot=mk.tot??(g.neutral?52:50),wx=WX[g.game_id],windy=!!(wx&&wx.wind>=10),totEff=windy?tot-1.5:tot,grp=totEff<48?'lo':'hi';
+ const manual=a.book!=null&&a.book!=='';let best=null;
+ const tryBook=(L,oh,oa,title)=>{if(L==null)return;const q=cover(proj,L,grp);const ph=oh||-110,pa=oa||-110;const eh=q.h*payout(ph)-q.a,ea=q.a*payout(pa)-q.h;
+  for(const[side,ev,pr]of[['home',eh,ph],['away',ea,pa]])if(!best||ev>best.ev)best={side,ev,pr,L,q,eh,ea,book:title,oh:ph,oa:pa}};
+ if(manual)tryBook(-(+a.book),+a.oh||-110,+a.oa||-110,'your book');else for(const b of mk.books)tryBook(b.L,b.oh,b.oa,b.title);
+ if(!best)tryBook(Math.round(M*2)/2,-110,-110,'model number');
+ const pw=best.side==='home'?best.q.h:best.q.a,pl=best.side==='home'?best.q.a:best.q.h,b=payout(best.pr);
+ const kel=Math.max(0,(b*pw-pl)/(b*(pw+pl)));const tag=best.ev>=.05?'a':best.ev>=.03?'b':'lean';
+ const stake=tag!=='lean'?Math.min(S.bank*.03,S.bank*S.kf*kel):0;const coin=tag==='lean'&&Math.abs(proj-best.L)<.5;
+ return{wx,windy,totEff,coin,mk,M,R,rpart,stAdj,restAdj,ang,angAdj,inj,other,news,proj,tot,grp,rs,xr,best,pw,tag,stake,side:best.side,team:best.side==='home'?g.home:g.away,line:best.side==='home'?-best.L:best.L}}
+
+/* ---------- board rows ---------- */
+function rowHTML(g,r){const ln=r.line;
+ return `<summary><span class="c-time small mut">${esc(etTime(g.kickoff))}</span>
+ <span class="mt c-mt">${esc(seedName(g.away))} @ ${esc(seedName(g.home))}<small>${esc([g.round,g.city||'neutral site',wxText(g),r.tot!=null?'total '+r.tot:''].filter(Boolean).join(' · '))}</small></span>
+ <span class="ln c-mk">${r.mk.M==null?'—':esc(lineLabel(g,r.M))}<small>${r.mk.live?(r.mk.pin!=null&&S.anchor==='pin'?'Pinnacle':'live'):'Dec 7'}</small></span>
+ <span class="ln c-rt">${esc(lineLabel(g,Math.round(r.R*10)/10))}</span>
+ <span class="ln c-pj">${esc(lineLabel(g,Math.round(r.proj*10)/10))}</span>
+ <span class="pick c-pk">${esc(r.team)} ${esc(fmtS(ln))} <span class="small">${esc(odds(r.best.pr))}</span><small>${esc(r.best.book)} · covers ${pct(r.pw)} · EV <b class="${r.best.ev>0?'pos':'neg'}">${(r.best.ev*100).toFixed(1).replace('-','−')}%</b>${r.stake>0?' · stake $'+r.stake.toFixed(0):''}</small></span>
+ <span class="tag ${r.tag}${r.coin?' coin':''}" title="${r.coin?'Lean where the projection is within half a point of the line':''}">${r.tag==='a'?'TIER A':r.tag==='b'?'TIER B':r.coin?'COIN FLIP':'LEAN'}</span></summary>`}
+const seedName=t=>D.teams[t]?`${D.teams[t].seed} ${t}`:t;
+function verdictHTML(g,r){const w=g.write,f=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(1);
+ const fav=r.proj>=0?g.home:g.away;
+ const txt=`At ${r.best.book}, ${r.team} ${fmtS(r.line)} (${odds(r.best.pr)}). Projection: ${fav} by ${Math.abs(r.proj).toFixed(1)}. ${r.team} covers ${pct(r.pw)}${r.best.q.push>.005?`, pushes ${pct(r.best.q.push)}`:''}, expected value ${(r.best.ev*100).toFixed(1)}% → ${r.tag==='a'?'Tier A: bet':r.tag==='b'?'Tier B: smaller bet':r.coin?'Coin-flip lean: the projection is within half a point of this line. This season the board\'s picks that close to the market went '+coinRec()+', a coin flip':'Lean: the better side, but not a bet at this price'}.`;
+ const flip=w&&w.side!==r.team?`<div class="flip small"><b>Live price differs from the written case.</b> The write-up favours ${esc(w.side)}; at today's best price the numbers favour ${esc(r.team)}. That usually means one book is off the market or news moved the line. Check the book table and the news inputs before acting.</div>`:'';
+ return `<div class="verdict"><b>Verdict at the current price.</b> ${esc(txt)}</div>${flip}`}
+const coinRec=()=>{const c=D.backtest.replay&&D.backtest.replay.coin;return c?`${c.w}–${c.l} (${c.pct}%)`:'about 51%'};
+function autoWrite(g,r){const T=D.teams,h=T[g.home],a=T[g.away],out=[];
+ out.push(`${g.round}, ${g.away} vs ${g.home}. The market makes it ${lineLabel(g,r.M)}; the ratings line says ${lineLabel(g,Math.round(r.R*10)/10)} (zero weight unless you raise the trust slider).`);
+ out.push(`Special teams: ${g.home} ${h.st_pg.toFixed(2)} pts/game (rank ${h.ranks.st}) vs ${g.away} ${a.st_pg.toFixed(2)} (rank ${a.ranks.st}), worth ${sgn(r.stAdj)} to ${g.home}. Rest: ${r.rs.h} vs ${r.rs.a} days, worth ${sgn(r.restAdj)} to ${g.home}${Math.abs(r.xr)>=10?'; the long-rested side has been the weaker bet in bowl and playoff games, and bye teams are 1–7 in 12-team quarterfinals':''}.${r.ang.notes.length?` College angles: ${r.ang.notes.join('; ')}, worth ${sgn(r.angAdj)} to ${g.home}.`:''}`);
+ out.push(`Matchup: ${g.home} offense ranks ${h.ranks.epa_off} and defense ${h.ranks.epa_def} in adjusted EPA per play; ${g.away} ${a.ranks.epa_off} and ${a.ranks.epa_def}. This case is generated from the data; the next scheduled refresh replaces it with a written handicap and current news.`);
+ return `<div class="why"><p class="head">Generated case (written handicap coming at the next refresh)</p>${out.map(p=>`<p>${esc(p)}</p>`).join('')}</div>`}
+function whyHTML(g,r){const w=g.write;if(!w)return autoWrite(g,r);
+ return `<div class="why"><p class="head">${esc(w.head)}</p>${w.paras.map(p=>`<p>${esc(p)}</p>`).join('')}<p class="small"><b>What would change it</b></p><ul class="tight small">${w.change.map(c=>`<li>${esc(c)}</li>`).join('')}</ul></div>`}
+function compHTML(g){const h=D.teams[g.home],a=D.teams[g.away];
+ const rows=[['Record',`${h.w}–${h.l}`,`${a.w}–${a.l}`],['Against the spread',h.ats,a.ats],['Rating (pts vs avg FBS)',`${sgn(h.rating)} (#${h.ranks.pts})`,`${sgn(a.rating)} (#${a.ranks.pts})`],
+ ['Offense EPA/play rank','#'+h.ranks.epa_off,'#'+a.ranks.epa_off],['Defense EPA/play rank','#'+h.ranks.epa_def,'#'+a.ranks.epa_def],['Rush / pass offense',`#${h.ranks.rush_off} / #${h.ranks.pass_off}`,`#${a.ranks.rush_off} / #${a.ranks.pass_off}`],
+ ['Rush / pass defense',`#${h.ranks.rush_def} / #${h.ranks.pass_def}`,`#${a.ranks.rush_def} / #${a.ranks.pass_def}`],['Success rate off / def',`#${h.ranks.sr_off} / #${h.ranks.sr_def}`,`#${a.ranks.sr_off} / #${a.ranks.sr_def}`],
+ ['Explosive plays off / def',`#${h.ranks.expl_off} / #${h.ranks.expl_def}`,`#${a.ranks.expl_off} / #${a.ranks.expl_def}`],['Havoc allowed / created',`#${h.ranks.havoc_off} / #${h.ranks.havoc_def}`,`#${a.ranks.havoc_off} / #${a.ranks.havoc_def}`],
+ ['Finishing drives off / def',`#${h.ranks.fin_off} / #${h.ranks.fin_def}`,`#${a.ranks.fin_off} / #${a.ranks.fin_def}`],['Special teams',`${h.st_pg.toFixed(2)} (#${h.ranks.st})`,`${a.st_pg.toFixed(2)} (#${a.ranks.st})`],
+ ['Pace (plays) rank','#'+h.ranks.pace,'#'+a.ranks.pace],['Rating change since Nov 21 (watch)',h.trend==null?'—':sgn(h.trend),a.trend==null?'—':sgn(a.trend)],['Talent (247 composite)',h.talent??'—',a.talent??'—'],['One-score games',h.close,a.close],['Last game',lastGameTxt(g.home),lastGameTxt(g.away)]];
+ return `<h3 style="margin-top:18px">Team comparison</h3><div class="scroll"><table class="bd"><tr><td></td><td class="mut small">${esc(g.home)}</td><td class="mut small">${esc(g.away)}</td></tr>${rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('')}</table></div>`}
+function lastGameTxt(t){const gs=D.teams[t].games,x=gs[gs.length-1];return `${x.pf>x.pa?'W':'L'} ${x.pf}–${x.pa} ${x.site==='A'?'at':'vs'} ${x.opp}`}
+function booksHTML(g,r){const mk=r.mk;if(!mk.books.length)return'';
+ const rows=mk.books.slice().sort((x,y)=>(x.key==='pinnacle')-(y.key==='pinnacle')||x.title.localeCompare(y.title));
+ return `<h3 style="margin-top:16px">Every book${mk.live?` (pulled ${esc(ago(LIVE[g.game_id].ts))})`:' (published Dec 6–7; paste a feed for live prices)'}</h3><div class="scroll"><table class="bd"><tr><td class="mut small">Book</td><td class="mut small">${esc(g.home)} spread</td><td class="mut small">Prices</td><td class="mut small">Total</td></tr>
+ ${rows.map(b=>`<tr><td>${esc(b.title)}${b.key==='pinnacle'?' <span class="mut small">(sharp)</span>':''}</td><td class="${r.best.book===b.title?'best':''}">${b.L==null?'—':esc(fmtS(-b.L))}</td><td>${b.oh?esc(odds(b.oh)):'−110'} / ${b.oa?esc(odds(b.oa)):'−110'}</td><td>${b.tot??'—'}</td></tr>`).join('')}
+ <tr class="tot"><td>Consensus (median)</td><td>${mk.cons==null?'—':esc(fmtS(-mk.cons))}</td><td></td><td>${mk.tot??'—'}</td></tr></table></div>
+ ${mk.pin!=null&&Math.abs(mk.pin-mk.cons)>=.5?`<p class="note">Pinnacle is ${Math.abs(mk.pin-mk.cons)} pts more ${mk.pin>mk.cons?esc(g.home):esc(g.away)}-friendly than the consensus. Pros read that as where the sharp money sits.</p>`:''}`}
+function moveHTML(g,r){const f=firstSeen(g.game_id),fb=g.fallback;const cur=r.mk.cons;if(cur==null)return'';
+ const parts=[];if(fb&&fb.open!=null){const o=-fb.open;const d=cur-o;parts.push(`Opened ${lineLabel(g,o)}; now ${lineLabel(g,cur)}${Math.abs(d)>=.25?` (moved ${Math.abs(d).toFixed(1)} toward ${d>0?g.home:g.away})`:''}.`)}
+ if(f&&r.mk.live){const d=cur-f.L;parts.push(`Since your first pull (${new Date(f.ts).toLocaleString()}): ${Math.abs(d)<.25?'no change':`${Math.abs(d).toFixed(1)} toward ${d>0?g.home:g.away}`}.`)}
+ return parts.length?`<p class="note">${esc(parts.join(' '))} Line moves are shown, not used: following moves to the close tested at t = 1.4.</p>`:''}
+function newsHTML(g){const n=(D.news||[]).filter(x=>x.team===g.home||x.team===g.away);
+ return n.length?`<h3 style="margin-top:16px">News as of the last refresh</h3><ul class="tight small">${n.map(x=>`<li><b>${esc(x.team)}</b>: ${esc(x.text)} <span class="mut">(${esc(x.src)})</span></li>`).join('')}</ul>`:''}
+function panelHTML(g,r){const a=adj(g),f=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(2);const h=D.teams[g.home],aw=D.teams[g.away];
+ const chips=side=>CHIPS.map(([n,v])=>`<button type="button" data-chip="${side}" data-v="${v}">${n} ${v}</button>`).join('');
+ return `<div class="panel"><div>${whyHTML(g,r)}${verdictHTML(g,r)}${newsHTML(g)}${compHTML(g)}</div><div>
+ <h3>How the projection is built</h3>
+ <table class="bd"><tr><td>Market (${esc(r.mk.src)}), ${esc(g.home)} margin</td><td>${r.mk.M==null?'—':f(r.M)}</td></tr>
+ <tr><td>Ratings line ${f(r.R)} × trust ${(+S.k).toFixed(2)}</td><td>${f(r.rpart)}</td></tr>
+ <tr><td>Special teams: ${esc(g.home)} ${h.st_pg.toFixed(2)} vs ${esc(g.away)} ${aw.st_pg.toFixed(2)} pts/g × ${D.weights.st}</td><td>${f(r.stAdj)}</td></tr>
+ <tr><td>Rest: ${r.rs.h} vs ${r.rs.a} days × ${String(D.weights.rest).replace('-','−')}</td><td>${f(r.restAdj)}</td></tr>
+ <tr><td>College angles${r.ang.notes.length?': '+esc(r.ang.notes.join('; ')):' (altitude, body clock, cold): none apply'}</td><td>${f(r.angAdj)}</td></tr>
+ <tr><td>Your news (injuries ${f(r.inj)}, other ${f(r.other)})</td><td>${f(r.news)}</td></tr>
+ <tr class="tot"><td>Projection (${esc(g.home)} margin)</td><td>${f(r.proj)}</td></tr>
+ <tr><td>${esc(g.home)} covers / push / ${esc(g.away)} covers at ${esc(lineLabel(g,r.best.L))}</td><td>${pct(r.best.q.h)} / ${pct(r.best.q.push)} / ${pct(r.best.q.a)}</td></tr>
+ <tr><td>EV ${esc(g.home)} / ${esc(g.away)} at that book</td><td>${(r.best.eh*100).toFixed(1).replace('-','−')}% / ${(r.best.ea*100).toFixed(1).replace('-','−')}%</td></tr></table>
+ <p class="note">Scoring environment: total ${r.tot??'—'}${r.windy?` → ${r.totEff} after wind`:''} (${r.grp==='lo'?'low: more games land on 3 and 7':'normal'}).${r.wx?` Forecast (${esc(r.wx.part)}): ${esc(r.wx.phrase)}, ${r.wx.temp}°F (feels ${r.wx.feel}°), wind ${r.wx.dir?esc(r.wx.dir)+' ':''}${r.wx.wind} mph, gusts ${r.wx.gust}, precipitation ${r.wx.precip}%${r.wx.snow?` (snow ${r.wx.snow}%)`:''}. Pulled ${esc(ago(r.wx.ts))} from ${esc(r.wx.src||'AccuWeather')}. Wind of 10+ mph trims the total used for key numbers by 1.5 points; weather never moves the side by itself.`:(siteOf(g)?.site.dome?' Indoors.':' No forecast yet: press Refresh weather once the game is within 10 days.')}${h.trend!=null&&aw.trend!=null?` Watch, not used: rating trend ${esc(g.home)} ${sgn(h.trend)} vs ${esc(g.away)} ${sgn(aw.trend)}. Improving teams covered more often before 2026 (t = 2.4) but not this season, so it stays out of the projection.`:''}</p>
+ ${booksHTML(g,r)}${moveHTML(g,r)}
+ <h3 style="margin-top:16px">Your news</h3>
+ <div class="adj" data-g="${esc(g.game_id)}">
+ <fieldset><legend>${esc(g.away)}</legend><label>Points lost to injuries / opt-outs not in the line<input type="number" step="0.1" min="0" data-f="aInj" value="${esc(a.aInj??'')}" placeholder="0"></label><div class="chips">${chips('aInj')}</div></fieldset>
+ <fieldset><legend>${esc(g.home)}</legend><label>Points lost to injuries / opt-outs not in the line<input type="number" step="0.1" min="0" data-f="hInj" value="${esc(a.hInj??'')}" placeholder="0"></label><div class="chips">${chips('hInj')}</div></fieldset>
+ <fieldset style="grid-column:1/-1"><legend>Your book (optional)</legend><div class="row">
+  <label>${esc(g.home)} spread<input type="number" step="0.5" data-f="book" value="${esc(a.book??'')}" placeholder="${r.mk.cons==null?'':esc(-r.mk.cons)}"></label>
+  <label>${esc(g.home)} price<input type="number" step="1" data-f="oh" value="${esc(a.oh??'')}" placeholder="-110"></label>
+  <label>${esc(g.away)} price<input type="number" step="1" data-f="oa" value="${esc(a.oa??'')}" placeholder="-110"></label>
+  <label>Other adj. to ${esc(g.home)} (pts)<input type="number" step="0.5" data-f="other" value="${esc(a.other??'')}" placeholder="0"></label></div>
+ <div class="row"><button class="pri" data-log="${esc(g.game_id)}">Log ${esc(r.team)} ${esc(fmtS(r.line))} bet</button><button data-clr="${esc(g.game_id)}">Clear this game</button></div></fieldset>
+ </div><p class="note">Chips add typical college values for a starter's absence. QBs vary most: 3 to 7 points depending on the drop-off.</p></div></div>`}
+
+let open=new Set();
+function render(){
+ const rows=allGames().map(g=>({g,r:calc(g)}));
+ if($('#sort').value==='ev')rows.sort((x,y)=>y.r.best.ev-x.r.best.ev);else rows.sort((x,y)=>Date.parse(x.g.kickoff)-Date.parse(y.g.kickoff));
+ $('#board').innerHTML=rows.map(({g,r})=>`<details class="g" data-id="${esc(g.game_id)}" ${open.has(g.game_id)?'open':''}>${rowHTML(g,r)}${open.has(g.game_id)?panelHTML(g,r):''}</details>`).join('');
+ const na=rows.filter(x=>x.r.tag==='a').length,nb=rows.filter(x=>x.r.tag==='b').length,nl=rows.filter(x=>x.r.tag==='lean').length,nc=rows.filter(x=>x.r.coin).length;
+ const rnd=[...new Set(rows.map(x=>x.g.round))].join(' + ');
+ $('#title').textContent=na+nb?`${rnd}: ${na+nb} playable edge${na+nb>1?'s':''} at today's best prices, ${nl} lean${nl===1?'':'s'}.`:nc===nl?`${rnd}: no bets yet. All ${nl} picks are coin flips at today's prices, so the edge is in finding a better number.`:`${rnd}: no bets at today's prices. ${nl-nc} lean${nl-nc===1?'':'s'} with a real gap, ${nc} coin flip${nc===1?'':'s'}.`;
+ $('#kpis').innerHTML=[[na,'Tier A (EV 5%+)'],[nb,'Tier B (EV 3–5%)'],[nl-nc,'Leans with a real gap'],[nc,'Coin flips (within ½ pt of the line)']].map(([b,s])=>`<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+ LS.set('cfpats_adj',ADJ);LS.set('cfpats_set',S);renderBracket();
+}
+function refreshGame(id){clearTimeout(refreshGame.t);refreshGame.t=setTimeout(()=>{try{const d=document.querySelector(`details[data-id="${CSS.escape(id)}"]`);const g=allGames().find(x=>x.game_id===id);if(!d||!g)return;const r=calc(g);
+ const foc=document.activeElement?.dataset?.f;d.innerHTML=rowHTML(g,r)+(d.open?panelHTML(g,r):'');if(foc)d.querySelector(`[data-f="${foc}"]`)?.focus();LS.set('cfpats_adj',ADJ);
+ const rows=allGames().map(x=>calc(x)),ks=document.querySelectorAll('#kpis .kpi b');if(ks.length>3){ks[0].textContent=rows.filter(x=>x.tag==='a').length;ks[1].textContent=rows.filter(x=>x.tag==='b').length;ks[2].textContent=rows.filter(x=>x.tag==='lean'&&!x.coin).length;ks[3].textContent=rows.filter(x=>x.coin).length}}catch(e){console.log('refresh',e)}},0)}
+
+/* ---------- bracket lookahead ---------- */
+function renderBracket(){const T=D.teams;
+ $('#brk').innerHTML=D.bracket.filter(b=>b.round==='Quarterfinal').map(b=>{const g=D.games.find(x=>x.game_id===b.from);const top=b.top;
+  const opp=[g.home,g.away].map(o=>{const rl=ratingsLine(top,o);const rt=days(T[top].last_game,b.kickoff),ro=days(g.kickoff,b.kickoff);const sh=+S.restOn?D.weights.rest*Math.max(-21,Math.min(21,rt-ro)):0;const an=anglesOf({home:top,away:o,kickoff:b.kickoff,neutral:true,site:b.site});const v=rl+sh+an.alt+an.body+an.cold;
+   return `<span>${esc(T[o].seed+' '+o)}</span><span class="ln" style="font-size:18px">${esc(v>=0?top+' '+fmtS(-v):o+' '+fmtS(v))}</span>`}).join('');
+  return `<div class="bc"><div class="seed">${esc(b.bowl)} · ${esc(b.date)}</div><h3>${esc(T[top].seed+' '+top)}</h3><div class="small mut">${esc(T[top].w+'–'+T[top].l)}, rating ${esc(sgn(T[top].rating))}, last played ${esc(new Date(T[top].last_game).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'America/New_York'}))}</div><div class="vs">${opp}</div><p class="note" style="margin-bottom:0">vs the winner of ${esc(g.away)} at ${esc(g.home)}. Ratings line, neutral, after rest and college-angle shades.</p></div>`}).join('')}
+
+/* ---------- ratings table ---------- */
+let rsort={k:'rating',d:-1};
+function renderRatings(){const cols=[['team','Team'],['seed','Seed'],['rec','Record'],['rating','Rating'],['epa_off','Off EPA #'],['epa_def','Def EPA #'],['sr_off','Off SR #'],['sr_def','Def SR #'],['expl_off','Off explosive #'],['havoc_def','Havoc created #'],['fin_off','Finishing #'],['st','Special teams #'],['talent','Talent'],['ats','ATS'],['close','1-score']];
+ const rows=Object.entries(D.teams).map(([t,v])=>({team:t,seed:v.seed,rec:v.w+'–'+v.l,rating:v.rating,talent:v.talent??0,ats:v.ats,close:v.close,...v.ranks}));
+ const num=k=>!['team','rec','ats','close'].includes(k);
+ rows.sort((a,b)=>num(rsort.k)?(a[rsort.k]-b[rsort.k])*rsort.d:String(a[rsort.k]).localeCompare(String(b[rsort.k]))*rsort.d);
+ $('#rt').innerHTML=`<thead><tr>${cols.map(([k,n])=>`<th class="${num(k)?'r':''}" data-sort="${k}" style="cursor:pointer">${n}${rsort.k===k?(rsort.d<0?' ▾':' ▴'):''}</th>`).join('')}</tr></thead><tbody>`+
+ rows.map(r=>`<tr>${cols.map(([k])=>`<td class="${num(k)?'r':''}">${k==='team'?'<b>'+esc(r.team)+'</b>':k==='rating'?esc(sgn(r.rating)):esc(r[k])}</td>`).join('')}</tr>`).join('')+'</tbody>'}
+
+/* ---------- backtest ---------- */
+function renderBacktest(){const B=D.backtest,T=B.tiers_post,acc=B.acc,c=B.ctx;
+ const ab=['A','B'].map(k=>T[k]).filter(Boolean),abn=ab.reduce((s,x)=>s+x.n,0),abw=ab.reduce((s,x)=>s+x.n*x.win/100,0);
+ $('#btCall').innerHTML=`<p><b>Nothing beats the closing spread reliably in bowl and playoff games, and this board says so.</b> Of ${B.signals.length} signals, none survived the false-discovery correction. Two lean the right way across samples: <b>special teams</b> (t = ${B.signals.find(s=>s.signal==='d_st').t} in the postseason and ${B.signals.find(s=>s.signal==='d_st').reg_t} in the late regular season, the same signal that was the lone survivor on your NFL board) and <b>rest</b>: the better-rested team covered only ${B.signals.find(s=>s.signal==='x_rest').hit_all}% of postseason games (t = ${String(B.signals.find(s=>s.signal==='x_rest').t).replace('-','−')}). Three college-only angles, tested on every FBS game, are added on top; see the table below. Our own ratings line missed by ${acc.postseason.mae_stats} points vs the market's ${acc.postseason.mae_mkt}.</p>
+ <p>Tiers A and B together: <b>${abn} bets, ${(100*abw/abn).toFixed(1)}% wins</b> at −110. That is too few bets to separate skill from luck (the A/B split itself is noise), so read the tier as "how far this price is from the market's own number", not as a proven win rate. The rest-day signal was chosen after looking at the data, which flatters it.</p>`;
+ const lab={A:'Tier A (EV 5%+)',B:'Tier B (EV 3–5%)',Lean:'Lean (EV under 3%)'};
+ $('#tiers').innerHTML=`<thead><tr><th>Tier</th><th class="r">Bets</th><th class="r">Win %</th><th class="r">Return</th><th class="r">Model's average cover odds</th></tr></thead><tbody>`+Object.keys(lab).filter(k=>T[k]).map(k=>`<tr><td><b>${lab[k]}</b></td><td class="r">${T[k].n}</td><td class="r">${T[k].win}%</td><td class="r ${T[k].roi>0?'pos':'neg'}">${T[k].roi>0?'+':'−'}${Math.abs(T[k].roi)}%</td><td class="r">${T[k].avg_model_p}%</td></tr>`).join('')+'</tbody>';
+ $('#tierNote').textContent='Projection = closing consensus + special-teams and rest adjustments with weights learned only from earlier seasons. Cover odds from real college margins at that spread and total. Pushes excluded.';
+ $('#sigs').innerHTML=`<thead><tr><th>Signal</th><th class="r">Games</th><th class="r">t</th><th class="r">Cover %</th><th class="r">Top third</th><th class="r">2015–18</th><th class="r">2019–22</th><th class="r">2023–25</th><th class="r">Late reg. t</th><th>Verdict</th></tr></thead><tbody>`+B.signals.map(s=>`<tr><td>${esc(s.label)}</td><td class="r">${s.n}</td><td class="r">${String(s.t).replace('-','−')}</td><td class="r">${s.hit_all}%</td><td class="r">${s.top_hit}%</td>${['2015-18','2019-22','2023-25'].map(e=>`<td class="r">${s.eras[e]==null?'—':s.eras[e]+'%'}</td>`).join('')}<td class="r">${s.reg_t==null?'—':String(s.reg_t).replace('-','−')}</td><td class="${s.verdict.startsWith('used')?'pos':s.verdict==='watch'?'':'mut'}">${esc(s.verdict)}</td></tr>`).join('')+'</tbody>';
+ const fr=c.first_round_games.map(x=>`${x.season} ${x.away_team} at ${x.home_team} (${fmtS(x.spread)}): ${x.margin>0?x.home_team+' by '+x.margin:x.away_team+' by '+(-x.margin)}`).join('; ');
+ const rows=[['College Football Playoff favorites, 2014–2025',`${c.fav_su} straight up, ${c.fav_ats} ATS (${c.cfp_games} games)`],['12-team first-round home teams (2024–25)',`${c.first_round_home_su} straight up, ${c.first_round_home_ats} ATS`],
+ ['Bye teams in 12-team quarterfinals',`${c.qf_bye_su} straight up, ${c.qf_bye_ats} ATS`],['All bowl and playoff favorites, 2015–2025',`${c.bowl_fav_ats} ATS`],['Team with 7+ more days of rest, postseason',`${c.rest7_ats} ATS`],
+ ['Share of college games decided by exactly 3 / 7 / 10 / 14',`${B.key['3']}% / ${B.key['7']}% / ${B.key['10']}% / ${B.key['14']}%`]];
+ $('#ctx').innerHTML=`<thead><tr><th>Situation</th><th>Record</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</tbody>`;
+ const rp=B.replay;if(rp){const f=x=>`${x.w}–${x.l}${x.p?'–'+x.p:''}`;const rr=[['Every FBS game',rp.all,'the fair test'],['Board moved the line ½ pt or more',rp.moved,'where the model actually disagreed'],['Board within ½ pt of the line (coin flips)',rp.coin,'shown as COIN FLIP on the board'],['Games involving a playoff team',rp.cfp,'flattered by selection'],['Playoff teams\' own record vs the spread',rp.cfp_team_ats,'why the line above is flattered']];
+  $('#replay').innerHTML=`<thead><tr><th>Games</th><th class="r">Record</th><th class="r">Win %</th><th>Note</th></tr></thead><tbody>${rr.map(r=>`<tr><td>${esc(r[0])}</td><td class="r">${f(r[1])}</td><td class="r">${r[1].pct}%</td><td class="mut">${esc(r[2])}</td></tr>`).join('')}</tbody>`;
+  $('#replayT').innerHTML=`<thead><tr><th>Team</th><th class="r">Board in their games</th><th class="r">Team vs the spread</th></tr></thead><tbody>${rp.teams.map(t=>`<tr><td>${esc(t.team)}</td><td class="r">${f(t.board)}</td><td class="r">${f(t.team_ats)}</td></tr>`).join('')}</tbody>`}
+ const ang=B.angles||[];$('#angt').innerHTML=`<thead><tr><th>Angle</th><th class="r">Games</th><th class="r">t</th><th class="r">Raw (pts)</th><th class="r">Weight used</th><th class="r">Walk-forward</th></tr></thead><tbody>`+ang.map(x=>`<tr><td>${esc(x.label)}</td><td class="r">${x.n}</td><td class="r">${x.t}</td><td class="r">${x.raw}</td><td class="r">${x.w}</td><td class="r">${x.oos_n?x.oos_hit+'% of '+x.oos_n:'—'}</td></tr>`).join('')+'</tbody>';
+ $('#wst').textContent=D.weights.st;$('#wrest').textContent=D.weights.rest;$('#walt').textContent=D.weights.alt;$('#wbody').textContent=D.weights.body;$('#wcold').textContent=D.weights.cold;$('#maeS').textContent=acc.postseason.mae_stats;$('#maeM').textContent=acc.postseason.mae_mkt;
+ $('#srcs').innerHTML=(D.sources||[]).map(([t,u])=>`<li>${/^https:\/\//.test(u)?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`:esc(t)}</li>`).join('')}
+
+/* ---------- bet log ---------- */
+function renderLog(){const rows=[...BETS].sort((a,b)=>(b.ts||0)-(a.ts||0));
+ if(!rows.length){$('#log').innerHTML='';$('#logk').innerHTML='<div class="empty">No bets logged yet. Open a game and press “Log … bet”.</div>';return}
+ let prof=0,w=0,l=0,p=0,cn=0,cs=0,beat=0;
+ for(const b of rows){if(b.res==='W'){w++;prof+=b.stake*payout(b.odds)}else if(b.res==='L'){l++;prof-=b.stake}else if(b.res==='P')p++;
+  if(b.close!==''&&b.close!=null){const c=b.line-(+b.close);cn++;cs+=c;if(c>0)beat++}}
+ $('#logk').innerHTML=[[`${w}–${l}${p?'–'+p:''}`,'record'],[(prof>=0?'+$':'−$')+Math.abs(prof).toFixed(0),'profit'],[cn?(cs/cn>=0?'+':'')+(cs/cn).toFixed(2):'—','avg CLV (pts)'],[cn?Math.round(100*beat/cn)+'%':'—','beat the close']].map(([b,s])=>`<div class="kpi"><b class="num">${esc(b)}</b><span class="mut">${esc(s)}</span></div>`).join('');
+ $('#log').innerHTML=`<thead><tr><th>Round</th><th>Bet</th><th class="r">Odds</th><th class="r">Stake</th><th class="r">Model %</th><th>Closing line</th><th>Result</th><th class="r">CLV</th><th></th></tr></thead><tbody>`+rows.map(b=>{const c=b.close===''||b.close==null?null:b.line-(+b.close);
+ return `<tr data-b="${esc(b.id)}"><td>${esc(b.rd)}</td><td><b>${esc(b.team)} ${esc(fmtS(b.line))}</b> <span class="mut small">vs ${esc(b.opp)}${b.book?' · '+esc(b.book):''}</span></td><td class="r">${esc(odds(b.odds))}</td><td class="r">$${esc((+b.stake).toFixed(0))}</td><td class="r">${esc(pct(b.p))}</td>
+ <td><input type="number" step="0.5" data-bf="close" value="${esc(b.close??'')}" placeholder="${esc(fmtS(b.line))}" aria-label="Closing line" style="width:90px"></td>
+ <td><select data-bf="res" aria-label="Result"><option value="">—</option>${['W','L','P'].map(x=>`<option ${b.res===x?'selected':''}>${x}</option>`).join('')}</select></td>
+ <td class="r ${c>0?'pos':c<0?'neg':''}">${c==null?'—':(c>0?'+':'')+c.toFixed(1)}</td><td><button data-bdel="${esc(b.id)}" aria-label="Delete bet">✕</button></td></tr>`}).join('')+'</tbody>'}
+async function saveBet(b){const i=BETS.findIndex(x=>x.id===b.id);if(i>=0)BETS[i]=b;else BETS.push(b);renderLog();
+ if(dbCol){try{await dbCol.doc(b.id).set(b)}catch(e){toast('Could not save to your account')}}else LS.set('cfpats_bets',BETS)}
+async function delBet(id){BETS=BETS.filter(x=>x.id!==id);renderLog();if(dbCol){try{await dbCol.doc(id).delete()}catch(e){}}else LS.set('cfpats_bets',BETS)}
+
+/* ---------- events ---------- */
+$('#board').addEventListener('toggle',e=>{const d=e.target;if(!d.matches('details.g'))return;const id=d.dataset.id;
+ if(d.open&&!open.has(id)){open.add(id);const g=allGames().find(x=>x.game_id===id);d.insertAdjacentHTML('beforeend',panelHTML(g,calc(g)))}else if(!d.open){open.delete(id);d.querySelector('.panel')?.remove()}},true);
+$('#board').addEventListener('change',e=>{const el=e.target;if(!el.dataset.f)return;const box=el.closest('.adj');if(!box)return;const id=box.dataset.g,a=ADJ[id]||(ADJ[id]={});a[el.dataset.f]=el.value===''?undefined:el.value;refreshGame(id)});
+$('#board').addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
+ if(t.dataset.chip){const id=t.closest('.adj').dataset.g,a=ADJ[id]||(ADJ[id]={});a[t.dataset.chip]=String(Math.round(((+a[t.dataset.chip]||0)+(+t.dataset.v))*10)/10);refreshGame(id)}
+ else if(t.dataset.clr){delete ADJ[t.dataset.clr];refreshGame(t.dataset.clr)}
+ else if(t.dataset.log){const g=allGames().find(x=>x.game_id===t.dataset.log),r=calc(g);
+  saveBet({id:'b'+Date.now(),ts:Date.now(),rd:g.round,game:g.game_id,team:r.team,opp:r.team===g.home?g.away:g.home,line:r.line,odds:r.best.pr,book:r.best.book,stake:Math.max(1,Math.round(r.stake||S.bank*.01)),p:r.pw,close:'',res:''});toast('Bet logged below')}});
+$('#oRefresh').addEventListener('click',()=>{refreshLines()});
+$('#okey').addEventListener('input',e=>{const k=e.target.value.trim();$('#ofeed').href=k?feedURL(k):'#';LS.set('cfpats_okey',k)});
+$('#ofeed').addEventListener('click',e=>{if(!$('#okey').value.trim()){e.preventDefault();toast('Enter your API key first')}});
+$('#opaste').addEventListener('paste',()=>setTimeout(()=>{const v=$('#opaste').value.trim();if(v)loadFeed(v,'paste')},0));
+$('#opaste').addEventListener('change',()=>{const v=$('#opaste').value.trim();if(v)loadFeed(v,'paste')});
+$('#ofile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;loadFeed(await f.text(),f.name);e.target.value=''});
+document.addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files'))e.preventDefault()});
+document.addEventListener('drop',async e=>{const f=e.dataTransfer&&e.dataTransfer.files[0];if(!f||!/json/i.test(f.type+f.name))return;e.preventDefault();loadFeed(await f.text(),f.name)});
+$('#rt').addEventListener('click',e=>{const k=e.target.closest('th')?.dataset.sort;if(!k)return;rsort=rsort.k===k?{k,d:-rsort.d}:{k,d:['rating','talent'].includes(k)?-1:1};renderRatings()});
+$('#log').addEventListener('change',e=>{const tr=e.target.closest('tr[data-b]');if(!tr)return;const b={...BETS.find(x=>x.id===tr.dataset.b)};b[e.target.dataset.bf]=e.target.value;saveBet(b)});
+$('#log').addEventListener('click',e=>{const id=e.target.closest('[data-bdel]')?.dataset.bdel;if(id)delBet(id)});
+for(const id of ['k','stOn','restOn','altOn','anchor','bank','kf','sort'])$('#'+id).addEventListener('input',()=>{S={k:+$('#k').value,stOn:+$('#stOn').value,restOn:+$('#restOn').value,altOn:+$('#altOn').value,anchor:$('#anchor').value,bank:+$('#bank').value||1000,kf:+$('#kf').value};$('#kv').textContent=(+S.k).toFixed(2)+(S.k==0?' (tested default)':'');render()});
+$('#wxbtn').addEventListener('click',()=>{refreshWx().catch(e=>{console.log(e);$('#wxstat').textContent='Weather refresh failed.';$('#wxbtn').disabled=false})});
+$('#reset').addEventListener('click',()=>{ADJ={};render();toast('Adjustments cleared')});
+
+/* ---------- boot ---------- */
+fetch('cfp.json').then(r=>r.json()).then(d=>{D=d;
+ S=Object.assign({k:0,stOn:1,restOn:1,altOn:1,anchor:'pin',bank:1000,kf:.25},LS.get('cfpats_set',{}));
+ $('#k').value=S.k;$('#stOn').value=S.stOn;$('#restOn').value=S.restOn;$('#altOn').value=S.altOn??1;$('#anchor').value=S.anchor;$('#bank').value=S.bank;$('#kf').value=S.kf;$('#kv').textContent=(+S.k).toFixed(2)+(S.k==0?' (tested default)':'');
+ ADJ=LS.get('cfpats_adj',{});WX=LS.get('cfpats_wx',{});SNAPS=(LS.get('cfpats_odds',{snaps:[]}).snaps)||[];
+ $('#asof').textContent=`Ratings use every game through ${D.data_through}; written cases and news as of ${D.generated}.`;
+ let k0=LS.get('cfpats_okey','');if(!k0){try{const raw=localStorage.getItem('nflats_okey');if(raw){try{k0=JSON.parse(raw)}catch(e){k0=raw}}if(k0)LS.set('cfpats_okey',k0)}catch(e){}}
+ if(k0){$('#okey').value=k0;$('#ofeed').href=feedURL(k0)}
+ const cr=LS.get('cfpats_credits',null);if(cr&&cr.rem!=null)$('#ostat').textContent+=` ${cr.rem} credits left as of ${ago(cr.ts)}.`;
+ const last=LS.get('cfpats_live',null);if(last&&last.txt)loadFeed(last.txt,'saved',true);
+ render();renderRatings();renderBacktest();BETS=LS.get('cfpats_bets',[]);renderLog();
+ $('#store').textContent='Saved in this browser until your account storage connects.';
+}).catch(e=>{console.log(e);$('#title').textContent='Could not load the playoff data file.'});
+
+(async()=>{try{if(!window.claude?.use)return;const db=await claude.use('db'),user=await claude.use('user');if(!db||!user)return;const uid=await user.id();if(!uid)return;
+ while(!D)await new Promise(r=>setTimeout(r,100));
+ dbCol=db.collection('data/users/'+uid);oddsDoc=dbCol.doc('odds-cfp-2026');wxDoc=dbCol.doc('wx-cfp-2026');
+ wxDoc.get().then(sn=>{if(sn.exists){const w=sn.data().wx||{};for(const[k,v]of Object.entries(w))if(!WX[k]||(v.ts||0)>(WX[k].ts||0))WX[k]=v;render()}}).catch(()=>{});
+ oddsDoc.get().then(sn=>{if(sn.exists){const rs=(sn.data().snaps||[]);const seen=new Set(SNAPS.map(x=>x.ts));for(const x of rs)if(!seen.has(x.ts))SNAPS.push(x);SNAPS.sort((a,b)=>a.ts-b.ts);render()}}).catch(()=>{});
+ const local=LS.get('cfpats_bets',[]);const timer=setTimeout(()=>{$('#store').textContent='Your saved bets can’t be reached yet; new ones are kept here meanwhile.'},10000);
+ dbCol.onSnapshot(snap=>{if(!snap.metadata.fromCache)clearTimeout(timer);BETS=snap.docs.filter(d=>!d.id.startsWith('odds-')&&!d.id.startsWith('wx-')).map(d=>({...d.data(),id:d.id}));
+  if(local.length&&!snap.metadata.fromCache){const have=new Set(BETS.map(b=>b.id));const todo=local.filter(b=>!have.has(b.id));local.length=0;LS.set('cfpats_bets',[]);(async()=>{for(const b of todo){try{await dbCol.doc(b.id).set(b)}catch(e){}}})()}
+  renderLog();$('#store').textContent='Saved privately to your account.'},()=>{clearTimeout(timer);dbCol=null;$('#store').textContent='Saved in this browser only.'});
+}catch(e){dbCol=null}})();
+}
+</script>
+</body></html>
