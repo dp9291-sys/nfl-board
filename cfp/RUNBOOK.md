@@ -40,6 +40,7 @@ Projection = market anchor (Pinnacle if posted, else median) + 0.0722 x special-
              + 0.862 x body-clock flag (west team <11:30 body time with venue 2+ h east; east team >=21:30 body time with venue 2+ h west)
              + 2.055 x warm-weather team (home lat < 33.5) at cold outdoor site (lat >= 39, Nov-Jan)
              + user news. Ratings line trust default 0. Venue info: games[].site, bracket[].site (synthetic feed games match a bracket slot by kickoff).
+Picks are GRADED AT THE CONSENSUS LINE (median of books, rounded to .5) at -110 by default; anchor defaults to consensus. Best-available-book grading is an option and the best price is shown as a shopping note. Books 2.5+ pts off the median are ignored for shopping; in-game odds are never priced.
 Tiers: EV >= 5% A, 3-5% B, else Lean (still the better side). Every game gets a pick. COIN FLIP = Lean with |projection - line at chosen book| < 0.5 (2026 replay: such picks 361-338).
 Postseason backtest 2017-2025: A 17 bets 70.6%, B 13 bets 30.8% (A+B 30 bets 53.4%), Lean 307 bets 50.8%.
 

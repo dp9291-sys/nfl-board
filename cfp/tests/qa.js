@@ -23,30 +23,36 @@ const openG=(w,i=0)=>new Promise(r=>{const d=w.document.querySelectorAll('detail
  for(let i=0;i<4;i++){const d=await openG(w,i);ok(!!d.querySelector('.panel .verdict'),`S0 panel ${i} renders verdict`)}
  ok(T(w.document.querySelector('#rt')).includes('Georgia')&&T(w.document.querySelector('#brk')).includes('Fiesta'),'S0 ratings table and bracket render');
  ok(T(w.document.querySelector('#replay')).includes('467'),'S0 season replay table renders');
- // S1 split market like today's (Pinnacle BYU -2, FanDuel BYU +1.5)
+ // S1 split market like today's (Pinnacle BYU -2, FanDuel BYU +1.5): default grades at the consensus
  paste(w,[ev('e1','BYU Cougars','Indiana Hoosiers',KO,[bk('pinnacle','Pinnacle',-2,42),bk('draftkings','DraftKings',-1.5),bk('fanduel','FanDuel',1.5),bk('betmgm','BetMGM',1.5),bk('williamhill_us','Caesars',0)])]);
  await new Promise(r=>setTimeout(r,80));let r0=row(w);console.log('   S1 row:',r0);
- ok(/BYU −2Pinnacle/.test(r0),'S1 market column shows Pinnacle BYU −2');
- ok(/BYU \+1\.5 −110(FanDuel|BetMGM) · market BYU −2/.test(r0),'S1 pick BYU +1.5 names the book and the market it beats');
+ ok(/BYU PKconsensus/.test(r0),'S1 market column shows the consensus (pick\'em)');
+ ok(/Indiana PK −110consensus · covers/.test(r0)&&/COIN FLIP/.test(r0),'S1 pick graded at the consensus line (Indiana PK, coin flip)');
  let d=await openG(w,0);let v=T(d.querySelector('.panel'));
- ok(v.includes('Why the pick and the market look different'),'S1 verdict explains the 3.5-point gap');
- const btn=T(d.querySelector('[data-log]'));ok(btn.includes('BYU +1.5'),'S1 log button matches pick ('+btn+')');
- ok(T(d.querySelector('td.best')).includes('+1.5'),'S1 books table highlights the picked book');
+ ok(v.includes('Against the consensus line')&&v.includes('Price shopping, not part of the pick'),'S1 verdict is against the consensus, best price shown as a shopping note');
+ const btn=T(d.querySelector('[data-log]'));ok(btn.includes('Indiana PK'),'S1 log button matches pick ('+btn+')');
+ ok(T(d.querySelector('td.best')).includes('PK'),'S1 books table highlights the consensus row');
+ // S1b best-book grading still available
+ w.document.querySelector('#priceAt').value='best';w.document.querySelector('#priceAt').dispatchEvent(new w.Event('input'));await new Promise(r=>setTimeout(r,60));
+ r0=row(w);console.log('   S1b row:',r0);ok(/ −110(Pinnacle|FanDuel|BetMGM|DraftKings) · market BYU PK/.test(r0),'S1b "Best available book" grades at the best price and names the market');
+ w.document.querySelector('#priceAt').value='cons';w.document.querySelector('#priceAt').dispatchEvent(new w.Event('input'));
  // S2 one stale book
  paste(w,[ev('e1','BYU Cougars','Indiana Hoosiers',KO,[bk('pinnacle','Pinnacle',2),bk('draftkings','DraftKings',2),bk('fanduel','FanDuel',2),bk('betmgm','BetMGM',2.5),bk('stale','StaleBook',-1.5)])]);
  await new Promise(r=>setTimeout(r,80));r0=row(w);console.log('   S2 row:',r0);
- ok(!/StaleBook/.test(r0),'S2 stale book excluded from the pick');
+ ok(!/StaleBook/.test(r0)&&/Indiana −2consensus/.test(r0),'S2 consensus ignores the stale book');
  d=await openG(w,0);v=T(d.querySelector('.panel'));ok(v.includes('StaleBook')&&v.includes('Left out'),'S2 verdict names the excluded stale book');
- w.document.querySelector('#outl').value='1';w.document.querySelector('#outl').dispatchEvent(new w.Event('input'));await new Promise(r=>setTimeout(r,60));
+ w.document.querySelector('#priceAt').value='best';w.document.querySelector('#priceAt').dispatchEvent(new w.Event('input'));w.document.querySelector('#outl').value='1';w.document.querySelector('#outl').dispatchEvent(new w.Event('input'));await new Promise(r=>setTimeout(r,60));
  r0=row(w);ok(/StaleBook/.test(r0),'S2 "Include" setting prices the stale book ('+r0.slice(r0.indexOf('PK')>0?0:0,0)+')');
- w.document.querySelector('#outl').value='0';w.document.querySelector('#outl').dispatchEvent(new w.Event('input'));
+ w.document.querySelector('#outl').value='0';w.document.querySelector('#outl').dispatchEvent(new w.Event('input'));w.document.querySelector('#priceAt').value='cons';w.document.querySelector('#priceAt').dispatchEvent(new w.Event('input'));
  // S3 feed lists the game the other way round
  paste(w,[ev('e1','Indiana Hoosiers','BYU Cougars',KO,[bk('fanduel','FanDuel',-1.5,42.5,-110,-110,'Indiana Hoosiers','BYU Cougars'),bk('pinnacle','Pinnacle',-2,42,-110,-110,'Indiana Hoosiers','BYU Cougars')])]);
- await new Promise(r=>setTimeout(r,80));r0=row(w);console.log('   S3 row:',r0);ok(/Indiana −2Pinnacle/.test(r0),'S3 reversed home/away in feed still reads Indiana −2');
+ await new Promise(r=>setTimeout(r,80));r0=row(w);console.log('   S3 row:',r0);ok(/Indiana −1\.5consensus/.test(r0),'S3 reversed home/away in feed reads Indiana −1.5 consensus (median of −1.5 and −2)');
  // S4 Pinnacle far from everyone
  paste(w,[ev('e1','BYU Cougars','Indiana Hoosiers',KO,[bk('pinnacle','Pinnacle',-2),bk('draftkings','DraftKings',1.5),bk('fanduel','FanDuel',1.5),bk('betmgm','BetMGM',1.5)])]);
  await new Promise(r=>setTimeout(r,80));r0=row(w);console.log('   S4 row:',r0);ok(/Indiana −1\.5consensus/.test(r0),'S4 anchor falls back to consensus when Pinnacle is 3.5 off');
- d=await openG(w,0);ok(T(d.querySelector('.panel')).includes('Pinnacle is 3.5 points from every other book'),'S4 verdict flags Pinnacle');
+ w.document.querySelector('#anchor').value='pin';w.document.querySelector('#anchor').dispatchEvent(new w.Event('input'));await new Promise(r=>setTimeout(r,60));
+ d=await openG(w,0);ok(T(d.querySelector('.panel')).includes('Pinnacle is 3.5 points from every other book')&&/Indiana −1\.5consensus/.test(row(w)),'S4 with Pinnacle anchor selected, far-off Pinnacle falls back to consensus and is flagged');
+ w.document.querySelector('#anchor').value='cons';w.document.querySelector('#anchor').dispatchEvent(new w.Event('input'));
  // S5 in-game guard
  ({w,errs}=await boot('2026-12-19T02:00:00Z'));
  paste(w,[ev('e1','BYU Cougars','Indiana Hoosiers',KO,[bk('fanduel','FanDuel',-10)])]);await new Promise(r=>setTimeout(r,80));
