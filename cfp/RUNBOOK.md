@@ -1,5 +1,8 @@
 # CFP ATS Board: pipeline and refresh runbook
 
+## Repo
+Code home: github.com/dp9291-sys/nfl-board, branch `cfp-board`, folder `cfp/` (pipeline/, board/, tests/, RUNBOOK.md). If /home/claude/model is gone, add_repo (push) then clone that branch and copy cfp/pipeline/*.py to /home/claude/model, cfp/board/* to /home/claude/board, cfp/tests/* to /home/claude/jstest. After every refresh: copy updated scripts + board files into cfp/, commit (with the session attribution lines) and `git -c push.negotiate=true push`.
+
 Artifact: "CFP ATS Board", slug 25d21faa-6874-4b24-8a28-a2e6410c93c5 (files: index.html, cfp.json, pipeline/*).
 Working dirs: /home/claude/data (raw), /home/claude/model (scripts + intermediates), /home/claude/board (published files).
 
