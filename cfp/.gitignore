@@ -1,0 +1,4 @@
+data/
+*.parquet
+*.pkl
+node_modules/
