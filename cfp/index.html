@@ -51,6 +51,7 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 14px B
 <div><label for="stOn">Special teams</label><select id="stOn"><option value="1">On (tested)</option><option value="0">Off</option></select></div>
 <div><label for="restOn">Rest / rust</label><select id="restOn"><option value="1">On (tested)</option><option value="0">Off</option></select></div>
 <div><label for="altOn">College angles</label><select id="altOn"><option value="1">On (tested)</option><option value="0">Off</option></select></div>
+<div><label for="outl">Outlier books</label><select id="outl"><option value="0">Exclude (2.5+ pts off)</option><option value="1">Include</option></select></div>
 <div><label for="anchor">Market anchor</label><select id="anchor"><option value="pin">Pinnacle when posted</option><option value="cons">Consensus median</option></select></div>
 <div><label for="bank">Bankroll ($)</label><input type="number" id="bank" step="50" value="1000"></div>
 <div><label for="kf">Kelly fraction</label><select id="kf"><option value="0.125">1/8</option><option value="0.25" selected>1/4</option><option value="0.5">1/2</option></select></div>
@@ -100,7 +101,7 @@ ul.tight{margin:6px 0;padding-left:20px}ul.tight li{margin:3px 0}
  .g>summary .c-time{grid-column:1/-1;font-size:13px}.g>summary .c-mt{grid-column:1}.g>summary .c-mk{grid-column:2;grid-row:2;text-align:right;font-size:17px}
  .g>summary .c-pk{grid-column:1}.g>summary .tag{grid-column:2}.g>summary .c-rt,.g>summary .c-pj{display:none}.adj{grid-template-columns:minmax(0,1fr)}}</style>
 <section class="band" style="padding-top:12px"><div class="wrap">
-<div class="hd" aria-hidden="true"><span>Kickoff (ET)</span><span>Matchup</span><span>Market</span><span class="c-rt">Ratings line</span><span class="c-pj">Projection</span><span>Pick at best price</span><span>Tier</span></div>
+<div class="hd" aria-hidden="true"><span>Kickoff (ET)</span><span>Matchup</span><span>Market line</span><span class="c-rt">Ratings line</span><span class="c-pj">Model's fair line</span><span>Pick at the best price</span><span>Tier</span></div>
 <div class="board" id="board"></div>
 <p class="note">Open a game for the written case, every book's line, the team comparison and your injury and opt-out adjustments. Lines are shown in sportsbook form (negative = favourite). COIN FLIP marks a Lean whose projection is within half a point of the line. <span id="asof"></span></p>
 </div></section>
@@ -211,7 +212,7 @@ function parseFeed(txt){let j;try{j=JSON.parse(txt)}catch(e){throw new Error('Th
  if(j&&j.message&&!Array.isArray(j))throw new Error('The API said: '+String(j.message).slice(0,160));
  const evs=Array.isArray(j)?j:Array.isArray(j.data)?j.data:null;if(!evs)throw new Error('No games found in that feed.');
  const out={},extra=[];let maxTs=0,matched=0;
- for(const ev of evs){const fh=teamFromFeed(ev.home_team),fa=teamFromFeed(ev.away_team);if(!fh||!fa)continue;
+ for(const ev of evs){const fh=teamFromFeed(ev.home_team),fa=teamFromFeed(ev.away_team);if(!fh||!fa)continue;if(Date.parse(ev.commence_time)<=Date.now())continue;/* in-game prices are never priced by this pre-game model */
   let g=D.games.find(x=>(x.home===fh&&x.away===fa)||(x.home===fa&&x.away===fh));
   if(!g){const ko=String(ev.commence_time||'');if(Date.parse(ko)<Date.parse('2026-12-17'))continue;
    const d_st=+(D.teams[fh].st_pg-D.teams[fa].st_pg).toFixed(2);
@@ -238,7 +239,7 @@ async function refreshLines(){const k=$('#okey').value.trim();if(!k){toast('Ente
  finally{$('#oRefresh').disabled=false}}
 function firstSeen(id){for(const sn of SNAPS){const x=sn.g[id];if(x&&x.L!=null)return{L:x.L,tot:x.tot,ts:sn.ts}}return null}
 async function saveSnaps(){const body={snaps:SNAPS.slice(-80)};LS.set('cfpats_odds',body);if(oddsDoc){try{await oddsDoc.set(body)}catch(e){}}}
-function loadFeed(txt,source,quiet){try{const{out,ts,matched,extra}=parseFeed(txt);LIVE=out;EXTRA=extra;
+function loadFeed(txt,source,quiet){try{const{out,ts,matched,extra}=parseFeed(txt);const keep={};for(const g of D.games)if(LIVE[g.game_id]&&Date.parse(g.kickoff)<=Date.now())keep[g.game_id]=LIVE[g.game_id];LIVE={...keep,...out};EXTRA=extra.concat(EXTRA.filter(x=>Date.parse(x.kickoff)<=Date.now()&&!extra.find(y=>y.game_id===x.game_id)));
   const sn={ts,g:Object.fromEntries(Object.entries(out).map(([k,v])=>[k,{L:v.cons,tot:v.tot,pin:v.pin}]))};
   if(!quiet&&(!SNAPS.length||SNAPS[SNAPS.length-1].ts!==ts)){SNAPS.push(sn);saveSnaps()}
   if(!quiet)LS.set('cfpats_live',{txt:txt.length<900000?txt:null});
@@ -295,8 +296,11 @@ async function refreshWxAccu(){const st=$('#wxstat'),btn=$('#wxbtn');let mcp=nul
 
 /* ---------- model ---------- */
 function adj(g){return ADJ[g.game_id]||(ADJ[g.game_id]={})}
+const OUTL=2.5; // a book this far from the median of all books is treated as stale or an error
+const roundHalf=x=>x==null?null:Math.round(x*2)/2;
 function marketOf(g){const lv=LIVE[g.game_id];
- if(lv){const anc=S.anchor==='pin'&&lv.pin!=null?lv.pin:lv.cons;return{M:anc,src:S.anchor==='pin'&&lv.pin!=null?'Pinnacle':'consensus of '+lv.books.filter(b=>b.L!=null).length+' books',books:lv.books,tot:lv.tot,live:true,cons:lv.cons,pin:lv.pin}}
+ if(lv){const n=lv.books.filter(b=>b.L!=null).length,pinFar=lv.pin!=null&&lv.cons!=null&&Math.abs(lv.pin-lv.cons)>=OUTL,usePin=S.anchor==='pin'&&lv.pin!=null&&!pinFar;
+  return{M:usePin?lv.pin:lv.cons,src:usePin?'Pinnacle':'consensus of '+n+' books',books:lv.books,tot:lv.tot,live:true,cons:lv.cons,pin:lv.pin,pinFar}}
  if(g.fallback){const bs=g.fallback.books.map(b=>({key:b.title.toLowerCase(),title:b.title,L:-b.L,oh:null,oa:null,tot:b.tot}));
   return{M:med(bs.map(b=>b.L)),src:'consensus of published lines, Dec 7',books:bs,tot:med(bs.map(b=>b.tot)),live:false,cons:med(bs.map(b=>b.L)),pin:null}}
  return{M:null,src:'no line yet',books:[],tot:null,live:false}}
@@ -308,31 +312,35 @@ function calc(g){
  const M=mk.M==null?R:mk.M;const k=+S.k;const rpart=k*(R-M);
  const proj=M+rpart+stAdj+restAdj+angAdj+news;
  const tot=mk.tot??(g.neutral?52:50),wx=WX[g.game_id],windy=!!(wx&&wx.wind>=10),totEff=windy?tot-1.5:tot,grp=totEff<48?'lo':'hi';
- const manual=a.book!=null&&a.book!=='';let best=null;
+ const manual=a.book!=null&&a.book!=='';let best=null;const outl=mk.books.filter(b=>b.L!=null&&mk.cons!=null&&Math.abs(b.L-mk.cons)>=OUTL);const useBooks=+S.outl?mk.books:mk.books.filter(b=>!outl.includes(b));
  const tryBook=(L,oh,oa,title)=>{if(L==null)return;const q=cover(proj,L,grp);const ph=oh||-110,pa=oa||-110;const eh=q.h*payout(ph)-q.a,ea=q.a*payout(pa)-q.h;
   for(const[side,ev,pr]of[['home',eh,ph],['away',ea,pa]])if(!best||ev>best.ev)best={side,ev,pr,L,q,eh,ea,book:title,oh:ph,oa:pa}};
- if(manual)tryBook(-(+a.book),+a.oh||-110,+a.oa||-110,'your book');else for(const b of mk.books)tryBook(b.L,b.oh,b.oa,b.title);
+ if(manual)tryBook(-(+a.book),+a.oh||-110,+a.oa||-110,'your book');else for(const b of useBooks)tryBook(b.L,b.oh,b.oa,b.title);
  if(!best)tryBook(Math.round(M*2)/2,-110,-110,'model number');
  const pw=best.side==='home'?best.q.h:best.q.a,pl=best.side==='home'?best.q.a:best.q.h,b=payout(best.pr);
  const kel=Math.max(0,(b*pw-pl)/(b*(pw+pl)));const tag=best.ev>=.05?'a':best.ev>=.03?'b':'lean';
  const stake=tag!=='lean'?Math.min(S.bank*.03,S.bank*S.kf*kel):0;const coin=tag==='lean'&&Math.abs(proj-best.L)<.5;
- return{wx,windy,totEff,coin,mk,M,R,rpart,stAdj,restAdj,ang,angAdj,inj,other,news,proj,tot,grp,rs,xr,best,pw,tag,stake,side:best.side,team:best.side==='home'?g.home:g.away,line:best.side==='home'?-best.L:best.L}}
+ return{outl,wx,windy,totEff,coin,mk,M,R,rpart,stAdj,restAdj,ang,angAdj,inj,other,news,proj,tot,grp,rs,xr,best,pw,tag,stake,side:best.side,team:best.side==='home'?g.home:g.away,line:best.side==='home'?-best.L:best.L}}
 
 /* ---------- board rows ---------- */
 function rowHTML(g,r){const ln=r.line;
  return `<summary><span class="c-time small mut">${esc(etTime(g.kickoff))}</span>
- <span class="mt c-mt">${esc(seedName(g.away))} @ ${esc(seedName(g.home))}<small>${esc([g.round,g.city||'neutral site',wxText(g),r.tot!=null?'total '+r.tot:''].filter(Boolean).join(' · '))}</small></span>
- <span class="ln c-mk">${r.mk.M==null?'—':esc(lineLabel(g,r.M))}<small>${r.mk.live?(r.mk.pin!=null&&S.anchor==='pin'?'Pinnacle':'live'):'Dec 7'}</small></span>
+ <span class="mt c-mt">${esc(seedName(g.away))} @ ${esc(seedName(g.home))}<small>${esc([g.round,g.city||'neutral site',wxText(g),r.tot!=null?'total '+roundHalf(r.tot):''].filter(Boolean).join(' · '))}</small></span>
+ <span class="ln c-mk">${r.mk.M==null?'—':esc(lineLabel(g,r.M))}<small>${r.mk.live?(r.mk.src==='Pinnacle'?'Pinnacle':'consensus'):'Dec 7'}</small></span>
  <span class="ln c-rt">${esc(lineLabel(g,Math.round(r.R*10)/10))}</span>
  <span class="ln c-pj">${esc(lineLabel(g,Math.round(r.proj*10)/10))}</span>
- <span class="pick c-pk">${esc(r.team)} ${esc(fmtS(ln))} <span class="small">${esc(odds(r.best.pr))}</span><small>${esc(r.best.book)} · covers ${pct(r.pw)} · EV <b class="${r.best.ev>0?'pos':'neg'}">${(r.best.ev*100).toFixed(1).replace('-','−')}%</b>${r.stake>0?' · stake $'+r.stake.toFixed(0):''}</small></span>
+ <span class="pick c-pk">${esc(r.team)} ${esc(fmtS(ln))} <span class="small">${esc(odds(r.best.pr))}</span><small>${esc(r.best.book)}${r.mk.M!=null&&Math.abs(r.best.L-r.M)>=1?` · market ${esc(lineLabel(g,r.M))}`:''} · covers ${pct(r.pw)} · EV <b class="${r.best.ev>0?'pos':'neg'}">${(r.best.ev*100).toFixed(1).replace('-','−')}%</b>${r.stake>0?' · stake $'+r.stake.toFixed(0):''}</small></span>
  <span class="tag ${r.tag}${r.coin?' coin':''}" title="${r.coin?'Lean where the projection is within half a point of the line':''}">${r.tag==='a'?'TIER A':r.tag==='b'?'TIER B':r.coin?'COIN FLIP':'LEAN'}</span></summary>`}
 const seedName=t=>D.teams[t]?`${D.teams[t].seed} ${t}`:t;
 function verdictHTML(g,r){const w=g.write,f=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(1);
  const fav=r.proj>=0?g.home:g.away;
  const txt=`At ${r.best.book}, ${r.team} ${fmtS(r.line)} (${odds(r.best.pr)}). Projection: ${fav} by ${Math.abs(r.proj).toFixed(1)}. ${r.team} covers ${pct(r.pw)}${r.best.q.push>.005?`, pushes ${pct(r.best.q.push)}`:''}, expected value ${(r.best.ev*100).toFixed(1)}% → ${r.tag==='a'?'Tier A: bet':r.tag==='b'?'Tier B: smaller bet':r.coin?'Coin-flip lean: the projection is within half a point of this line. This season the board\'s picks that close to the market went '+coinRec()+', a coin flip':'Lean: the better side, but not a bet at this price'}.`;
+ const gap=r.mk.M!=null?Math.abs(r.best.L-r.M):0;
+ const gapTxt=gap>=1.5?`<div class="flip small"><b>Why the pick and the market look different.</b> The market (${esc(r.mk.src)}) makes it ${esc(lineLabel(g,r.M))}, but ${esc(r.best.book)} offers ${esc(r.team)} ${esc(fmtS(r.line))}, ${gap.toFixed(1)} points better for ${esc(r.team)}. The pick is the best price on the board, measured against the market's number. Gaps this wide rarely last and are sometimes a stale line, so confirm ${esc(r.best.book)} still shows it before you bet.</div>`:'';
+ const outTxt=r.outl.length?`<div class="flip small"><b>${+S.outl?'Included':'Left out'} as possible stale or error lines:</b> ${r.outl.map(b=>esc(b.title)+' ('+esc(lineLabel(g,b.L))+')').join(', ')}, each ${OUTL}+ points from the other books' median.${+S.outl?'':' Switch "Outlier books" to Include to price them.'}</div>`:'';
+ const pinTxt=r.mk.pinFar?`<div class="flip small"><b>Pinnacle is ${Math.abs(r.mk.pin-r.mk.cons).toFixed(1)} points from every other book</b>, so the board anchors on the consensus instead. Check Pinnacle's number before trusting either.</div>`:'';
  const flip=w&&w.side!==r.team?`<div class="flip small"><b>Live price differs from the written case.</b> The write-up favours ${esc(w.side)}; at today's best price the numbers favour ${esc(r.team)}. That usually means one book is off the market or news moved the line. Check the book table and the news inputs before acting.</div>`:'';
- return `<div class="verdict"><b>Verdict at the current price.</b> ${esc(txt)}</div>${flip}`}
+ return `<div class="verdict"><b>Verdict at the current price.</b> ${esc(txt)}</div>${gapTxt}${pinTxt}${outTxt}${flip}`}
 const coinRec=()=>{const c=D.backtest.replay&&D.backtest.replay.coin;return c?`${c.w}–${c.l} (${c.pct}%)`:'about 51%'};
 function autoWrite(g,r){const T=D.teams,h=T[g.home],a=T[g.away],out=[];
  out.push(`${g.round}, ${g.away} vs ${g.home}. The market makes it ${lineLabel(g,r.M)}; the ratings line says ${lineLabel(g,Math.round(r.R*10)/10)} (zero weight unless you raise the trust slider).`);
@@ -353,8 +361,8 @@ function lastGameTxt(t){const gs=D.teams[t].games,x=gs[gs.length-1];return `${x.
 function booksHTML(g,r){const mk=r.mk;if(!mk.books.length)return'';
  const rows=mk.books.slice().sort((x,y)=>(x.key==='pinnacle')-(y.key==='pinnacle')||x.title.localeCompare(y.title));
  return `<h3 style="margin-top:16px">Every book${mk.live?` (pulled ${esc(ago(LIVE[g.game_id].ts))})`:' (published Dec 6–7; paste a feed for live prices)'}</h3><div class="scroll"><table class="bd"><tr><td class="mut small">Book</td><td class="mut small">${esc(g.home)} spread</td><td class="mut small">Prices</td><td class="mut small">Total</td></tr>
- ${rows.map(b=>`<tr><td>${esc(b.title)}${b.key==='pinnacle'?' <span class="mut small">(sharp)</span>':''}</td><td class="${r.best.book===b.title?'best':''}">${b.L==null?'—':esc(fmtS(-b.L))}</td><td>${b.oh?esc(odds(b.oh)):'−110'} / ${b.oa?esc(odds(b.oa)):'−110'}</td><td>${b.tot??'—'}</td></tr>`).join('')}
- <tr class="tot"><td>Consensus (median)</td><td>${mk.cons==null?'—':esc(fmtS(-mk.cons))}</td><td></td><td>${mk.tot??'—'}</td></tr></table></div>
+ ${rows.map(b=>`<tr><td>${esc(b.title)}${b.key==='pinnacle'?' <span class="mut small">(sharp)</span>':''}${r.outl.includes(b)?' <span class="neg small">⚠ outlier</span>':''}</td><td class="${r.best.book===b.title?'best':''}">${b.L==null?'—':esc(fmtS(-b.L))}</td><td>${b.oh?esc(odds(b.oh)):'−110'} / ${b.oa?esc(odds(b.oa)):'−110'}</td><td>${b.tot??'—'}</td></tr>`).join('')}
+ <tr class="tot"><td>Consensus (median)</td><td>${mk.cons==null?'—':esc(fmtS(-mk.cons))}</td><td></td><td>${roundHalf(mk.tot)??'—'}</td></tr></table></div>
  ${mk.pin!=null&&Math.abs(mk.pin-mk.cons)>=.5?`<p class="note">Pinnacle is ${Math.abs(mk.pin-mk.cons)} pts more ${mk.pin>mk.cons?esc(g.home):esc(g.away)}-friendly than the consensus. Pros read that as where the sharp money sits.</p>`:''}`}
 function moveHTML(g,r){const f=firstSeen(g.game_id),fb=g.fallback;const cur=r.mk.cons;if(cur==null)return'';
  const parts=[];if(fb&&fb.open!=null){const o=-fb.open;const d=cur-o;parts.push(`Opened ${lineLabel(g,o)}; now ${lineLabel(g,cur)}${Math.abs(d)>=.25?` (moved ${Math.abs(d).toFixed(1)} toward ${d>0?g.home:g.away})`:''}.`)}
@@ -477,14 +485,14 @@ document.addEventListener('drop',async e=>{const f=e.dataTransfer&&e.dataTransfe
 $('#rt').addEventListener('click',e=>{const k=e.target.closest('th')?.dataset.sort;if(!k)return;rsort=rsort.k===k?{k,d:-rsort.d}:{k,d:['rating','talent'].includes(k)?-1:1};renderRatings()});
 $('#log').addEventListener('change',e=>{const tr=e.target.closest('tr[data-b]');if(!tr)return;const b={...BETS.find(x=>x.id===tr.dataset.b)};b[e.target.dataset.bf]=e.target.value;saveBet(b)});
 $('#log').addEventListener('click',e=>{const id=e.target.closest('[data-bdel]')?.dataset.bdel;if(id)delBet(id)});
-for(const id of ['k','stOn','restOn','altOn','anchor','bank','kf','sort'])$('#'+id).addEventListener('input',()=>{S={k:+$('#k').value,stOn:+$('#stOn').value,restOn:+$('#restOn').value,altOn:+$('#altOn').value,anchor:$('#anchor').value,bank:+$('#bank').value||1000,kf:+$('#kf').value};$('#kv').textContent=(+S.k).toFixed(2)+(S.k==0?' (tested default)':'');render()});
+for(const id of ['k','stOn','restOn','altOn','outl','anchor','bank','kf','sort'])$('#'+id).addEventListener('input',()=>{S={k:+$('#k').value,stOn:+$('#stOn').value,restOn:+$('#restOn').value,altOn:+$('#altOn').value,outl:+$('#outl').value,anchor:$('#anchor').value,bank:+$('#bank').value||1000,kf:+$('#kf').value};$('#kv').textContent=(+S.k).toFixed(2)+(S.k==0?' (tested default)':'');render()});
 $('#wxbtn').addEventListener('click',()=>{refreshWx().catch(e=>{console.log(e);$('#wxstat').textContent='Weather refresh failed.';$('#wxbtn').disabled=false})});
 $('#reset').addEventListener('click',()=>{ADJ={};render();toast('Adjustments cleared')});
 
 /* ---------- boot ---------- */
 fetch('cfp.json').then(r=>r.json()).then(d=>{D=d;
- S=Object.assign({k:0,stOn:1,restOn:1,altOn:1,anchor:'pin',bank:1000,kf:.25},LS.get('cfpats_set',{}));
- $('#k').value=S.k;$('#stOn').value=S.stOn;$('#restOn').value=S.restOn;$('#altOn').value=S.altOn??1;$('#anchor').value=S.anchor;$('#bank').value=S.bank;$('#kf').value=S.kf;$('#kv').textContent=(+S.k).toFixed(2)+(S.k==0?' (tested default)':'');
+ S=Object.assign({k:0,stOn:1,restOn:1,altOn:1,outl:0,anchor:'pin',bank:1000,kf:.25},LS.get('cfpats_set',{}));
+ $('#k').value=S.k;$('#stOn').value=S.stOn;$('#restOn').value=S.restOn;$('#altOn').value=S.altOn??1;$('#outl').value=S.outl??0;$('#anchor').value=S.anchor;$('#bank').value=S.bank;$('#kf').value=S.kf;$('#kv').textContent=(+S.k).toFixed(2)+(S.k==0?' (tested default)':'');
  ADJ=LS.get('cfpats_adj',{});WX=LS.get('cfpats_wx',{});SNAPS=(LS.get('cfpats_odds',{snaps:[]}).snaps)||[];
  $('#asof').textContent=`Ratings use every game through ${D.data_through}; written cases and news as of ${D.generated}.`;
  let k0=LS.get('cfpats_okey','');if(!k0){try{const raw=localStorage.getItem('nflats_okey');if(raw){try{k0=JSON.parse(raw)}catch(e){k0=raw}}if(k0)LS.set('cfpats_okey',k0)}catch(e){}}
