@@ -1,7 +1,7 @@
 // End-to-end QA of the CFP board in jsdom: rendering, feed parsing, pick consistency, outliers, in-game guard,
 // synthetic quarterfinals, settings, bet log and CLV.
 const {JSDOM}=require('jsdom');const fs=require('fs');
-const html=fs.readFileSync('../board/index.html','utf8');const data=fs.readFileSync('../board/cfp.json','utf8');
+const html=fs.readFileSync('/home/claude/board/index.html','utf8');const data=fs.readFileSync('/home/claude/board/cfp.json','utf8');
 let fails=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fails++};
 const bk=(key,title,hs,tot=42.5,hp=-110,ap=-110,home='BYU Cougars',away='Indiana Hoosiers')=>({key,title,last_update:'2026-12-07T17:00:00Z',markets:[{key:'spreads',outcomes:[{name:home,price:hp,point:hs},{name:away,price:ap,point:-hs}]},{key:'totals',outcomes:[{name:'Over',price:-110,point:tot},{name:'Under',price:-110,point:tot}]}]});
 const ev=(id,home,away,ko,books)=>({id,sport_key:'americanfootball_ncaaf',commence_time:ko,home_team:home,away_team:away,bookmakers:books});
@@ -56,7 +56,7 @@ const openG=(w,i=0)=>new Promise(r=>{const d=w.document.querySelectorAll('detail
  // S5 in-game guard
  ({w,errs}=await boot('2026-12-19T02:00:00Z'));
  paste(w,[ev('e1','BYU Cougars','Indiana Hoosiers',KO,[bk('fanduel','FanDuel',-10)])]);await new Promise(r=>setTimeout(r,80));
- ok(!/BYU −10/.test(row(w))&&/Dec 7/.test(row(w)),'S5 in-game odds ignored after kickoff');
+ ok(!/BYU −10/.test(row(w))&&/Dec 16/.test(row(w)),'S5 in-game odds ignored after kickoff');
  // S6 synthetic quarterfinal
  ({w,errs}=await boot());
  paste(w,[ev('q1','Georgia Bulldogs','Indiana Hoosiers','2027-01-01T21:00:00Z',[bk('fanduel','FanDuel',-7.5,45.5,-110,-110,'Georgia Bulldogs','Indiana Hoosiers')])]);await new Promise(r=>setTimeout(r,80));

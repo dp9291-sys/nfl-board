@@ -303,7 +303,7 @@ function marketOf(g){const lv=LIVE[g.game_id];
  if(lv){const n=lv.books.filter(b=>b.L!=null).length,pinFar=lv.pin!=null&&lv.cons!=null&&Math.abs(lv.pin-lv.cons)>=OUTL,usePin=S.anchor==='pin'&&lv.pin!=null&&!pinFar;
   return{M:usePin?lv.pin:roundHalf(lv.cons),src:usePin?'Pinnacle':'consensus of '+n+' books',books:lv.books,tot:lv.tot,live:true,cons:lv.cons,pin:lv.pin,pinFar}}
  if(g.fallback){const bs=g.fallback.books.map(b=>({key:b.title.toLowerCase(),title:b.title,L:-b.L,oh:null,oa:null,tot:b.tot}));
-  return{M:roundHalf(med(bs.map(b=>b.L))),src:'consensus of published lines, Dec 7',books:bs,tot:med(bs.map(b=>b.tot)),live:false,cons:med(bs.map(b=>b.L)),pin:null}}
+  return{M:roundHalf(med(bs.map(b=>b.L))),src:'consensus of published lines, '+(D.lines_asof||''),books:bs,tot:med(bs.map(b=>b.tot)),live:false,cons:med(bs.map(b=>b.L)),pin:null}}
  return{M:null,src:'no line yet',books:[],tot:null,live:false}}
 function calc(g){
  const a=adj(g),mk=marketOf(g),rs=restOf(g),R=g.ratings_line??ratingsLine(g.home,g.away);
@@ -330,7 +330,7 @@ function calc(g){
 function rowHTML(g,r){const ln=r.line;
  return `<summary><span class="c-time small mut">${esc(etTime(g.kickoff))}</span>
  <span class="mt c-mt">${esc(seedName(g.away))} @ ${esc(seedName(g.home))}<small>${esc([g.round,g.city||'neutral site',wxText(g),r.tot!=null?'total '+roundHalf(r.tot):''].filter(Boolean).join(' · '))}</small></span>
- <span class="ln c-mk">${r.mk.M==null?'—':esc(lineLabel(g,r.M))}<small>${r.mk.live?(r.mk.src==='Pinnacle'?'Pinnacle':'consensus'):'Dec 7'}</small></span>
+ <span class="ln c-mk">${r.mk.M==null?'—':esc(lineLabel(g,r.M))}<small>${r.mk.live?(r.mk.src==='Pinnacle'?'Pinnacle':'consensus'):esc(D.lines_asof||'published')}</small></span>
  <span class="ln c-rt">${esc(lineLabel(g,Math.round(r.R*10)/10))}</span>
  <span class="ln c-pj">${esc(lineLabel(g,Math.round(r.proj*10)/10))}</span>
  <span class="pick c-pk">${esc(r.team)} ${esc(fmtS(ln))} <span class="small">${esc(odds(r.best.pr))}</span><small>${esc(r.best.book)}${r.best.book!=='consensus'&&r.mk.M!=null&&Math.abs(r.best.L-r.M)>=1?` · market ${esc(lineLabel(g,r.M))}`:''} · covers ${pct(r.pw)} · EV <b class="${r.best.ev>0?'pos':'neg'}">${(r.best.ev*100).toFixed(1).replace('-','−')}%</b>${r.stake>0?' · stake $'+r.stake.toFixed(0):''}</small></span>

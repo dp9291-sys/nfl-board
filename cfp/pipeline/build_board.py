@@ -93,10 +93,10 @@ info = {401874295: dict(tv='ESPN', city='Provo, Utah', next='Peach Bowl QF vs No
         401874297: dict(tv='TNT/truTV/HBO Max', city='Austin, Texas', next='Rose Bowl QF vs No. 4 Wake Forest (Jan 1, 8 p.m. ET)', roof='open', elev=500),
         401874298: dict(tv='TNT/truTV/HBO Max', city='Miami Gardens, Fla.', next='Fiesta Bowl QF vs No. 2 Utah (Dec 30, 7:30 p.m. ET)', roof='open', elev=10)}
 # lines as published Dec 6-7 (home spread, sportsbook form) - used until a live pull is pasted
-fallback = {401874295: {'books': [{'title': 'FanDuel', 'L': 1.5, 'tot': 42.5}, {'title': 'Hard Rock Bet', 'L': 2.5, 'tot': 41.5, 'oh': 110, 'oa': -135}, {'title': 'BetOnline', 'L': 2.5, 'tot': 42}], 'open': 2.5, 'open_tot': 42.5},
-            401874296: {'books': [{'title': 'FanDuel', 'L': -6.5, 'tot': 37.5}, {'title': 'Hard Rock Bet', 'L': -6.5, 'tot': 37.5}, {'title': 'BetOnline', 'L': -6.5, 'tot': 37.5}, {'title': 'Yahoo-listed book', 'L': -4.5, 'tot': 37.5}], 'open': -6.5, 'open_tot': 37.5},
-            401874297: {'books': [{'title': 'FanDuel', 'L': -20.5, 'tot': 51.5}, {'title': 'Hard Rock Bet', 'L': -20.5, 'tot': 50.5}, {'title': 'BetOnline', 'L': -21, 'tot': 50}], 'open': -21.5, 'open_tot': 51.5},
-            401874298: {'books': [{'title': 'FanDuel', 'L': -6.5, 'tot': 63.5}, {'title': 'Hard Rock Bet', 'L': -6.5, 'tot': 64.5}, {'title': 'BetOnline', 'L': -6.5, 'tot': 65.5}], 'open': -6.5, 'open_tot': 63.5}}
+fallback = {401874295: {'books': [{'title': 'FanDuel', 'L': -1.5, 'tot': 43.5}, {'title': 'Fanatics', 'L': -2, 'tot': 43.5}, {'title': 'CBS/SportsLine consensus', 'L': -1.5, 'tot': 44.5}], 'open': 2.5, 'open_tot': 42.5},
+            401874296: {'books': [{'title': 'FanDuel', 'L': -4.5, 'tot': 36.5}, {'title': 'CBS/SportsLine consensus', 'L': -4.5, 'tot': 36.5}, {'title': 'Market tracker (Cleatz)', 'L': -4, 'tot': 36.5}], 'open': -6.5, 'open_tot': 37.5},
+            401874297: {'books': [{'title': 'FanDuel', 'L': -18.5, 'tot': 51.5}, {'title': 'Fanatics', 'L': -19, 'tot': 51.5}, {'title': 'CBS/SportsLine consensus', 'L': -18.5, 'tot': 51.5}], 'open': -21.5, 'open_tot': 51.5},
+            401874298: {'books': [{'title': 'DraftKings (post-ruling)', 'L': -9.5, 'tot': 61.5}, {'title': 'Market tracker (Covers)', 'L': -9, 'tot': 61.5}], 'open': -6.5, 'open_tot': 64.5}}
 games = []
 for _, g in c.iterrows():
     gid = int(g.game_id); fb = fallback[gid]
@@ -117,7 +117,7 @@ bracket = [{'bowl': 'Fiesta Bowl', 'round': 'Quarterfinal', 'date': 'Wed Dec 30,
 sig = [{k: v for k, v in r.items() if k in ('signal', 'label', 'n', 't', 'hit_all', 'top_hit', 'n_top', 'eras', 'reg_t', 'reg_hit', 'reg_n', 'fdr')} for r in A['signals']]
 used = {'d_st': 'used (pooled evidence)', 'x_rest': 'used (postseason only)'}
 for r in sig: r['verdict'] = used.get(r['signal'], 'watch' if abs(r['t']) >= 1.3 else 'no edge')
-out = {'season': 2026, 'generated': '2026-12-07', 'data_through': 'conference championship weekend (Dec 5, 2026)',
+out = {'season': 2026, 'generated': '2026-12-16', 'data_through': 'conference championship weekend (Dec 5, 2026)',
        'weights': {'st': round(W['d_st'], 4), 'rest': round(W['x_rest_post'], 4)}, 'weights_by_season': m2['weights'],
        'pmf': PMF, 'teams': teams, 'games': games, 'bracket': bracket, 'ratings_pairs': ratings_pairs,
        'backtest': {'acc': A['acc'], 'signals': sig, 'tiers_post': m2['tiers_post'], 'ctx': {k: v for k, v in m2['ctx'].items()}, 'key': m2['key'], 'pinfo': m2['pinfo']}}
