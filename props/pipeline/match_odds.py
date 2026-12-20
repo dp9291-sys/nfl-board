@@ -37,7 +37,7 @@ def attach_ids(odds: pd.DataFrame, feat: pd.DataFrame) -> pd.DataFrame:
         pid = next(iter(hits)) if len(hits) == 1 else None
         if pid is None and cand:
             choices = {c: norm_name(names.get(c, "")) for c in cand}
-            best = process.extractOne(n, choices, scorer=fuzz.token_sort_ratio)
+            best = process.extractOne(n, choices, scorer=fuzz.ratio)   # order-sensitive: "James Jordan" is not "Jordan James"
             if best and best[1] >= 88:
                 pid = best[2]
         out.append((gid, nm, pid))

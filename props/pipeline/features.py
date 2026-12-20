@@ -84,6 +84,19 @@ def team_features(tg: pd.DataFrame) -> pd.DataFrame:
     return tg
 
 
+def prior_ratio(df: pd.DataFrame, num: str, den: str, by: str = "position") -> pd.Series:
+    """Group-level ratio sum(num)/sum(den) using only games on EARLIER dates than each row (no look-ahead).
+    The first dates of the data (2018 warm-up season) fall back to the 2018 ratio."""
+    day = df.kickoff.dt.normalize()
+    agg = df.assign(_day=day).groupby([by, "_day"])[[num, den]].sum().sort_index()
+    cum = agg.groupby(level=0).cumsum().groupby(level=0).shift(1)
+    ratio = cum[num] / cum[den].replace(0, np.nan)
+    first_season = df[df.season == df.season.min()]
+    fill = (first_season.groupby(by)[num].sum() / first_season.groupby(by)[den].sum().replace(0, np.nan))
+    ratio = ratio.fillna(pd.Series(ratio.index.get_level_values(0), index=ratio.index).map(fill))
+    return pd.Series(ratio.reindex(pd.MultiIndex.from_arrays([df[by], day])).to_numpy(), index=df.index)
+
+
 # --------------------------------------------------------------------------- position-vs-defence
 def defense_vs_position(pg: pd.DataFrame) -> pd.DataFrame:
     """Opponent rolling yards allowed per target / per carry to each position, relative to league."""
@@ -95,10 +108,10 @@ def defense_vs_position(pg: pd.DataFrame) -> pd.DataFrame:
         en = g.groupby(["opponent_team", "position"])[num].transform(lambda s: s.shift(1).ewm(halflife=8, ignore_na=True).mean())
         ed = g.groupby(["opponent_team", "position"])[den].transform(lambda s: s.shift(1).ewm(halflife=8, ignore_na=True).mean())
         g[name] = en / ed.replace(0, np.nan)
-    # league baseline per position (prior seasons + season to date approximated by expanding mean)
-    for name in ("dvp_ypt", "dvp_catch", "dvp_ypc"):
-        lg = g.groupby("position")[name].transform(lambda s: s.expanding().mean())
-        g[name + "_rel"] = g[name] / lg
+    # league baseline per position from EARLIER dates only
+    g["season"] = g.kickoff.dt.year.where(g.kickoff.dt.month > 2, g.kickoff.dt.year - 1)
+    for name, num, den in (("dvp_ypt", "ry", "tg"), ("dvp_catch", "rec", "tg"), ("dvp_ypc", "rush", "ca")):
+        g[name + "_rel"] = g[name] / prior_ratio(g, num, den)
     w = g.pivot_table(index=["game_id", "opponent_team"], columns="position", values=["dvp_ypt_rel", "dvp_catch_rel", "dvp_ypc_rel"])
     w.columns = [f"{a}_{b}" for a, b in w.columns]
     return w.reset_index()
@@ -153,7 +166,7 @@ def player_features(pg: pd.DataFrame) -> pd.DataFrame:
         dec_n = (1 - (1 - alpha) ** nobs) / alpha            # decayed number of games
         sum_den = ed * dec_n
         raw = en / ed.replace(0, np.nan)
-        prior = (df.groupby("position")[num].transform("sum") / df.groupby("position")[den].transform("sum").replace(0, np.nan))
+        prior = prior_ratio(df, num, den)
         df[f"e_{name}"] = ((raw.fillna(0) * sum_den.fillna(0)) + prior * k) / (sum_den.fillna(0) + k)
         df[f"e_{name}_n"] = sum_den.fillna(0)
     # WAR proxy: EPA over replacement per game -> wins

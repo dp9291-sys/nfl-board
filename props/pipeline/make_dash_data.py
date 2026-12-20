@@ -5,6 +5,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from eval_proj import load, summary
 SRC = pathlib.Path(__file__).read_text()
 OUTD = pathlib.Path(__file__).resolve().parents[1] / "out" / "dash"
+OUTD.mkdir(parents=True, exist_ok=True)   # out/ is not in git; a fresh clone has no out/dash
 LABEL = {"pass_yds": "Passing yards", "pass_att": "Pass attempts", "pass_cmp": "Completions", "pass_tds": "Passing TDs",
          "pass_int": "Interceptions", "rush_yds": "Rushing yards", "rush_att": "Rush attempts", "rec_yds": "Receiving yards",
          "receptions": "Receptions", "anytime_td": "Anytime TD", "kick_pts": "Kicking points"}
