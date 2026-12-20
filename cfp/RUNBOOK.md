@@ -24,13 +24,13 @@ The board also runs as a normal website at https://dp9291-sys.github.io/nfl-boar
 4. ratings.py      -> model/features.parquet + snaps2026.pkl (walk-forward ridge ratings; talent prior on points)
 5. analysis.py     -> X.parquet + analysis.json (stats line, 19 signal tests, BH FDR)
 6. model2.py       -> done.parquet + model2.json (smooth key-number PMF, walk-forward weights for d_st and postseason rest, tier backtest, CFP context)
-7. build_board.py  -> model/cfp_base.json (teams, games, bracket, ratings pairs, pmf, backtest). FIRST-ROUND GAMES ARE HARD-CODED in `info` and `fallback`: for later rounds add each new game id with tv/city/next and published lines.
+7. build_board.py  -> model/cfp_base.json (teams, games, bracket, ratings pairs, pmf, backtest, recap). THE CURRENT ROUND IS HARD-CODED: `QF` (game ids), `info` (tv/city/bowl/next), `fallback` (published lines, home spread in book form; home = better seed as ESPN lists it), `recap` (previous round's results vs the board's picks) and `bracket` (next round's slots, each with `from` = the two feeding game ids). For the next round: swap these for the new games. First-round version kept as build_board_r1.py.
 7b. niche.py      -> Z.parquet + niche.json (12 college-only angles; needs data/team_info_YYYY.parquet from releases/download/cfb_team_info/cfb_team_info_{YYYY}.parquet)
 7c. angles.py     -> angles.json (walk-forward, shrunk weights for altitude [true home games only], body clock, warm team in the cold)
 7d. bt2026.py + summary snippet -> bt2026_summary.json (season replay shown on the board; rerun write_rationale after)
 7e. it_learn.py / trend2026.py -> offence-vs-defence and rating-trend tests; trend2026.json (watch indicator, not in projection)
-8. write_rationale.py -> board/cfp.json (written handicaps keyed by HOME team, news, sources, bracket kickoffs)
-9. Test: node /home/claude/jstest/test.js (jsdom harness)
+8. write_rationale.py -> board/cfp.json (written handicaps keyed by HOME team, news, sources, lines_asof, LOOK = lookahead section text, RECAP = recap section text, venue sites: neutral games take their bowl's site from SITES)
+9. Test: node /home/claude/jstest/qa.js (end-to-end, written for the quarterfinal slate; first-round version qa_r1.js) and test.js / t3.js / t4.js (jsdom harness)
 10. Publish: publish_files slug above, mode patch, files index.html + cfp.json, base_version from get_artifact.
 
 ## Model (as of Dec 7, 2026)
@@ -52,3 +52,7 @@ Postseason backtest 2017-2025: A 17 bets 70.6%, B 13 bets 30.8% (A+B 30 bets 53.
 
 ## Weather button
 Page declares mcp: AccuWeather / widgets-daily-claude. games[].site.wx_key and bracket[].site.wx_key hold AccuWeather location keys (Provo 331215, Knoxville 331087, Austin 351193, Miami Gardens 2243453, Pasadena 337195). Wind >= 10 mph trims the total used for the key-number grouping by 1.5 (same as NFL board). New outdoor sites need a wx_key (look up with AccuWeather search).
+
+## Status log
+- Dec 16: pre-first-round refresh (Castellanos ruling, BYU flip).
+- Dec 20: first round final (board 2-2, all coin flips; CLV 0 net). Quarterfinals added: Miami -1.5 B, Iowa +10.5 A, BYU +17.5 lean, Texas -3.5 B at consensus. All four edges come from the postseason rest term (turn rest off and each is a coin flip); bigger rest gaps (10+ days) covered 7-26 since 2015, 2-12 in 2024-25.

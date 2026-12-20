@@ -70,7 +70,7 @@ textarea{font:14px ui-monospace,monospace;width:100%;border:1px solid var(--line
  <button id="oRefresh" class="pri" type="button">Refresh lines</button>
  <button id="wxbtn" type="button">Refresh weather</button>
 </div>
-<p class="note" id="ostat">No live odds loaded. The board is using lines published Dec 6–7. Each refresh costs about 4 credits (US and EU books, spreads and totals). Quarterfinal and later games appear on their own once books post them.</p>
+<p class="note" id="ostat">No live odds loaded. The board is using lines published <span id="fbdate">at the last refresh</span>. Each refresh costs about 4 credits (US and EU books, spreads and totals). Quarterfinal and later games appear on their own once books post them.</p>
 <p class="note" id="wxstat">Weather: Open-Meteo forecasts for outdoor stadiums, up to 16 days out (or your AccuWeather connector when the board is opened inside Claude).</p>
 <details id="ofallback" style="margin-top:6px"><summary class="small"><b>Fallback: paste the feed by hand</b></summary>
 <div class="row"><a id="ofeed" class="btnlink" href="#" target="_blank" rel="noopener">Open college odds feed ↗</a>
@@ -107,12 +107,18 @@ ul.tight{margin:6px 0;padding-left:20px}ul.tight li{margin:3px 0}
 <p class="note">Open a game for the written case, every book's line, the team comparison and your injury and opt-out adjustments. Lines are shown in sportsbook form (negative = favourite). Picks are graded at the consensus line at −110. COIN FLIP marks a Lean whose projection is within half a point of it. <span id="asof"></span></p>
 </div></section>
 
+<section class="band" id="recapS" hidden><div class="wrap">
+<h2 id="recapH">Results so far</h2>
+<p class="mut" id="recapP" style="max-width:820px"></p>
+<div class="scroll"><table class="t stack" id="recap"></table></div>
+<p class="note" id="recapN"></p>
+</div></section>
 <style>.brk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.bc{border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--card)}
 .bc h3{margin:0}.bc .seed{font:700 15px Barlow;color:var(--mut)}.vs{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;margin-top:8px;font-size:15px}
-@media(max-width:900px){.brk{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.brk{grid-template-columns:minmax(0,1fr)}}</style>
+#brk.two{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:900px){.brk{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.brk{grid-template-columns:minmax(0,1fr)}}</style>
 <section class="band" style="background:var(--cob2)"><div class="wrap">
-<h2>Quarterfinal lookahead</h2>
-<p class="mut" style="max-width:820px">Bye teams have gone 1–7 straight up and 2–6 against the spread in the 12-team quarterfinals. The numbers below are this model's ratings line on a neutral field, then shaded for rest (the bye team will have 3½–5 weeks off). They are a starting point only; once books post quarterfinal lines and you paste the feed, those games join the board above with full pricing.</p>
+<h2 id="lkH">Lookahead</h2>
+<p class="mut" id="lkP" style="max-width:820px"></p>
 <div class="brk" id="brk"></div>
 </div></section>
 
@@ -365,7 +371,7 @@ function compHTML(g){const h=D.teams[g.home],a=D.teams[g.away];
 function lastGameTxt(t){const gs=D.teams[t].games,x=gs[gs.length-1];return `${x.pf>x.pa?'W':'L'} ${x.pf}–${x.pa} ${x.site==='A'?'at':'vs'} ${x.opp}`}
 function booksHTML(g,r){const mk=r.mk;if(!mk.books.length)return'';
  const rows=mk.books.slice().sort((x,y)=>(x.key==='pinnacle')-(y.key==='pinnacle')||x.title.localeCompare(y.title));
- return `<h3 style="margin-top:16px">Every book${mk.live?` (pulled ${esc(ago(LIVE[g.game_id].ts))})`:' (published Dec 6–7; paste a feed for live prices)'}</h3><div class="scroll"><table class="bd"><tr><td class="mut small">Book</td><td class="mut small">${esc(g.home)} spread</td><td class="mut small">Prices</td><td class="mut small">Total</td></tr>
+ return `<h3 style="margin-top:16px">Every book${mk.live?` (pulled ${esc(ago(LIVE[g.game_id].ts))})`:` (published ${esc(D.lines_asof||'at the last refresh')}; refresh or paste a feed for live prices)`}</h3><div class="scroll"><table class="bd"><tr><td class="mut small">Book</td><td class="mut small">${esc(g.home)} spread</td><td class="mut small">Prices</td><td class="mut small">Total</td></tr>
  ${rows.map(b=>`<tr><td>${esc(b.title)}${b.key==='pinnacle'?' <span class="mut small">(sharp)</span>':''}${r.outl.includes(b)?' <span class="neg small">⚠ outlier</span>':''}</td><td class="${r.best.book===b.title?'best':''}">${b.L==null?'—':esc(fmtS(-b.L))}</td><td>${b.oh?esc(odds(b.oh)):'−110'} / ${b.oa?esc(odds(b.oa)):'−110'}</td><td>${b.tot??'—'}</td></tr>`).join('')}
  <tr class="tot"><td>Consensus (median)${r.best.book==='consensus'?' · the pick is graded here':''}</td><td class="${r.best.book==='consensus'?'best':''}">${r.consL==null?'—':esc(fmtS(-r.consL))}</td><td></td><td>${roundHalf(mk.tot)??'—'}</td></tr></table></div>
  ${mk.pin!=null&&Math.abs(mk.pin-mk.cons)>=.5?`<p class="note">Pinnacle is ${Math.abs(mk.pin-mk.cons)} pts more ${mk.pin>mk.cons?esc(g.home):esc(g.away)}-friendly than the consensus. Pros read that as where the sharp money sits.</p>`:''}`}
@@ -409,7 +415,7 @@ function render(){
  $('#board').innerHTML=rows.map(({g,r})=>`<details class="g" data-id="${esc(g.game_id)}" ${open.has(g.game_id)?'open':''}>${rowHTML(g,r)}${open.has(g.game_id)?panelHTML(g,r):''}</details>`).join('');
  const na=rows.filter(x=>x.r.tag==='a').length,nb=rows.filter(x=>x.r.tag==='b').length,nl=rows.filter(x=>x.r.tag==='lean').length,nc=rows.filter(x=>x.r.coin).length;
  const rnd=[...new Set(rows.map(x=>x.g.round))].join(' + ');
- $('#title').textContent=na+nb?`${rnd}: ${na+nb} playable edge${na+nb>1?'s':''} at today's best prices, ${nl} lean${nl===1?'':'s'}.`:nc===nl?(S.priceAt==='cons'?`${rnd}: no bets. All ${nl} picks are coin flips against the consensus; the model barely disagrees with the market.`:`${rnd}: no bets yet. All ${nl} picks are coin flips at today's prices, so the edge is in finding a better number.`):`${rnd}: no bets ${S.priceAt==='cons'?'against the consensus':'at today\'s prices'}. ${nl-nc} lean${nl-nc===1?'':'s'} with a real gap, ${nc} coin flip${nc===1?'':'s'}.`;
+ $('#title').textContent=na+nb?`${rnd}: ${na+nb} playable edge${na+nb>1?'s':''} ${S.priceAt==='cons'?'against the consensus':'at today\'s best prices'}, ${nl} lean${nl===1?'':'s'}.`:nc===nl?(S.priceAt==='cons'?`${rnd}: no bets. All ${nl} picks are coin flips against the consensus; the model barely disagrees with the market.`:`${rnd}: no bets yet. All ${nl} picks are coin flips at today's prices, so the edge is in finding a better number.`):`${rnd}: no bets ${S.priceAt==='cons'?'against the consensus':'at today\'s prices'}. ${nl-nc} lean${nl-nc===1?'':'s'} with a real gap, ${nc} coin flip${nc===1?'':'s'}.`;
  $('#kpis').innerHTML=[[na,'Tier A (EV 5%+)'],[nb,'Tier B (EV 3–5%)'],[nl-nc,'Leans with a real gap'],[nc,'Coin flips (within ½ pt of the line)']].map(([b,s])=>`<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
  LS.set('cfpats_adj',ADJ);LS.set('cfpats_set',S);renderBracket();
 }
@@ -418,12 +424,16 @@ function refreshGame(id){clearTimeout(refreshGame.t);refreshGame.t=setTimeout(()
  const rows=allGames().map(x=>calc(x)),ks=document.querySelectorAll('#kpis .kpi b');if(ks.length>3){ks[0].textContent=rows.filter(x=>x.tag==='a').length;ks[1].textContent=rows.filter(x=>x.tag==='b').length;ks[2].textContent=rows.filter(x=>x.tag==='lean'&&!x.coin).length;ks[3].textContent=rows.filter(x=>x.coin).length}}catch(e){console.log('refresh',e)}},0)}
 
 /* ---------- bracket lookahead ---------- */
-function renderBracket(){const T=D.teams;
- $('#brk').innerHTML=D.bracket.filter(b=>b.round==='Quarterfinal').map(b=>{const g=D.games.find(x=>x.game_id===b.from);const top=b.top;
-  const opp=[g.home,g.away].map(o=>{const rl=ratingsLine(top,o);const rt=days(T[top].last_game,b.kickoff),ro=days(g.kickoff,b.kickoff);const sh=+S.restOn?D.weights.rest*Math.max(-21,Math.min(21,rt-ro)):0;const an=anglesOf({home:top,away:o,kickoff:b.kickoff,neutral:true,site:b.site});const v=rl+sh+an.alt+an.body+an.cold;
-   return `<span>${esc(T[o].seed+' '+o)}</span><span class="ln" style="font-size:18px">${esc(v>=0?top+' '+fmtS(-v):o+' '+fmtS(v))}</span>`}).join('');
-  return `<div class="bc"><div class="seed">${esc(b.bowl)} · ${esc(b.date)}</div><h3>${esc(T[top].seed+' '+top)}</h3><div class="small mut">${esc(T[top].w+'–'+T[top].l)}, rating ${esc(sgn(T[top].rating))}, last played ${esc(new Date(T[top].last_game).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'America/New_York'}))}</div><div class="vs">${opp}</div><p class="note" style="margin-bottom:0">vs the winner of ${esc(g.away)} at ${esc(g.home)}. Ratings line, neutral, after rest and college-angle shades.</p></div>`}).join('')}
-
+function renderBracket(){const T=D.teams,L=D.lookahead||{round:'Semifinal',title:'Lookahead',intro:''};$('#lkH').textContent=L.title;$('#lkP').textContent=L.intro;
+ const shade=(h,a,kh,ka,b)=>{const rl=ratingsLine(h,a);const rest=+S.restOn?D.weights.rest*Math.max(-21,Math.min(21,days(kh,b.kickoff)-days(ka,b.kickoff))):0;const an=anglesOf({home:h,away:a,kickoff:b.kickoff,neutral:true,site:b.site});return rl+rest+an.alt+an.body+an.cold};
+ const cards=D.bracket.filter(b=>b.round===L.round&&Array.isArray(b.from)).map(b=>{const gs=b.from.map(id=>D.games.find(x=>x.game_id===id));if(gs.some(x=>!x))return'';
+  const rows=[];for(const x of [gs[0].home,gs[0].away])for(const y of [gs[1].home,gs[1].away]){const [h,a,kh,ka]=T[x].seed<=T[y].seed?[x,y,gs[0].kickoff,gs[1].kickoff]:[y,x,gs[1].kickoff,gs[0].kickoff];const v=shade(h,a,kh,ka,b);
+   rows.push(`<span>${esc(T[h].seed+' '+h)} vs ${esc(T[a].seed+' '+a)}</span><span class="ln" style="font-size:18px">${esc(v>=0?h+' '+fmtS(-v):a+' '+fmtS(v))}</span>`)}
+  return `<div class="bc"><div class="seed">${esc(b.bowl)} · ${esc(b.date)}</div><h3>${esc(gs.map(g=>(g.bowl||g.round)+' winner').join(' vs '))}</h3><div class="small mut">${esc(b.site.name||'')}</div><div class="vs">${rows.join('')}</div><p class="note" style="margin-bottom:0">Better seed listed first. Ratings line on a neutral field, shaded for rest and college angles.</p></div>`}).join('');
+ $('#brk').classList.toggle('two',cards.split('class="bc"').length-1<=2);$('#brk').innerHTML=cards}
+function renderRecap(){const R=D.recap;if(!R||!R.length)return;$('#recapS').hidden=false;const RC=D.recap_meta||{};$('#recapH').textContent=RC.title||'Results so far';$('#recapP').textContent=RC.intro||'';$('#recapN').textContent=RC.note||'';
+ const w=R.filter(x=>x.res==='W').length,l=R.filter(x=>x.res==='L').length;
+ $('#recap').innerHTML='<thead><tr><th>Game</th><th>Final</th><th>Board pick</th><th>Tier</th><th>Result</th><th>Closing line</th><th class="r">Vs close</th></tr></thead><tbody>'+R.map(x=>`<tr><td>${esc(x.game)}</td><td><b>${esc(x.final)}</b></td><td>${esc(x.pick)}</td><td>${esc(x.tier)}</td><td>${x.res==='W'?'<b style="color:var(--good)">Won</b>':x.res==='L'?'<b style="color:var(--red)">Lost</b>':'Push'}</td><td>${esc(x.close)}</td><td class="r">${esc(x.clv>0?'+'+x.clv:x.clv<0?'−'+Math.abs(x.clv):'0')}</td></tr>`).join('')+`<tr class="tot"><td colspan="4"><b>Total</b></td><td><b>${w}–${l}</b></td><td></td><td class="r"><b>${esc((()=>{const t=R.reduce((s,x)=>s+(+x.clv||0),0);return t>0?'+'+t:t<0?'−'+Math.abs(t):'0'})())}</b></td></tr></tbody>`}
 /* ---------- ratings table ---------- */
 let rsort={k:'rating',d:-1};
 function renderRatings(){const cols=[['team','Team'],['seed','Seed'],['rec','Record'],['rating','Rating'],['epa_off','Off EPA #'],['epa_def','Def EPA #'],['sr_off','Off SR #'],['sr_def','Def SR #'],['expl_off','Off explosive #'],['havoc_def','Havoc created #'],['fin_off','Finishing #'],['st','Special teams #'],['talent','Talent'],['ats','ATS'],['close','1-score']];
@@ -504,7 +514,7 @@ fetch('cfp.json').then(r=>r.json()).then(d=>{D=d;
  if(k0){$('#okey').value=k0;$('#ofeed').href=feedURL(k0)}
  const cr=LS.get('cfpats_credits',null);if(cr&&cr.rem!=null)$('#ostat').textContent+=` ${cr.rem} credits left as of ${ago(cr.ts)}.`;
  const last=LS.get('cfpats_live',null);if(last&&last.txt)loadFeed(last.txt,'saved',true);
- render();renderRatings();renderBacktest();BETS=LS.get('cfpats_bets',[]);renderLog();
+ if($('#fbdate'))$('#fbdate').textContent=D.lines_asof||'at the last refresh';render();renderRecap();renderRatings();renderBacktest();BETS=LS.get('cfpats_bets',[]);renderLog();
  $('#store').textContent='Saved in this browser until your account storage connects.';
 }).catch(e=>{console.log(e);$('#title').textContent='Could not load the playoff data file.'});
 

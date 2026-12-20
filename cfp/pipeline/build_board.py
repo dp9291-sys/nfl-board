@@ -88,36 +88,40 @@ def trim(tab):
     return out
 PMF = {'lo': trim(m2['pmf']['lo']), 'hi': trim(m2['pmf']['hi'])}
 # ---------- games ----------
-info = {401874295: dict(tv='ESPN', city='Provo, Utah', next='Peach Bowl QF vs No. 1 Georgia (Jan 1, 4 p.m. ET)', roof='open', elev=4550),
-        401874296: dict(tv='ABC/ESPN', city='Knoxville, Tenn.', next='Cotton Bowl QF vs No. 3 Notre Dame (Jan 1, noon ET)', roof='open', elev=890),
-        401874297: dict(tv='TNT/truTV/HBO Max', city='Austin, Texas', next='Rose Bowl QF vs No. 4 Wake Forest (Jan 1, 8 p.m. ET)', roof='open', elev=500),
-        401874298: dict(tv='TNT/truTV/HBO Max', city='Miami Gardens, Fla.', next='Fiesta Bowl QF vs No. 2 Utah (Dec 30, 7:30 p.m. ET)', roof='open', elev=10)}
-# lines as published Dec 6-7 (home spread, sportsbook form) - used until a live pull is pasted
-fallback = {401874295: {'books': [{'title': 'FanDuel', 'L': -1.5, 'tot': 43.5}, {'title': 'Fanatics', 'L': -2, 'tot': 43.5}, {'title': 'CBS/SportsLine consensus', 'L': -1.5, 'tot': 44.5}], 'open': 2.5, 'open_tot': 42.5},
-            401874296: {'books': [{'title': 'FanDuel', 'L': -4.5, 'tot': 36.5}, {'title': 'CBS/SportsLine consensus', 'L': -4.5, 'tot': 36.5}, {'title': 'Market tracker (Cleatz)', 'L': -4, 'tot': 36.5}], 'open': -6.5, 'open_tot': 37.5},
-            401874297: {'books': [{'title': 'FanDuel', 'L': -18.5, 'tot': 51.5}, {'title': 'Fanatics', 'L': -19, 'tot': 51.5}, {'title': 'CBS/SportsLine consensus', 'L': -18.5, 'tot': 51.5}], 'open': -21.5, 'open_tot': 51.5},
-            401874298: {'books': [{'title': 'DraftKings (post-ruling)', 'L': -9.5, 'tot': 61.5}, {'title': 'Market tracker (Covers)', 'L': -9, 'tot': 61.5}], 'open': -6.5, 'open_tot': 64.5}}
+# Quarterfinals (all neutral). 'L' in fallback books = HOME spread in sportsbook form; home = better seed as listed by ESPN.
+c = X[(X.season == 2026) & X.cfp]
+QF = [401874299, 401874320, 401874342, 401874321]
+info = {401874299: dict(tv='ESPN', city='Glendale, Ariz.', bowl='Fiesta Bowl', next='Sugar Bowl semifinal vs the Cotton Bowl winner (Jan 15, New Orleans)', roof='dome', elev=330),
+        401874320: dict(tv='ESPN', city='Arlington, Texas', bowl='Cotton Bowl', next='Sugar Bowl semifinal vs the Fiesta Bowl winner (Jan 15, New Orleans)', roof='dome', elev=180),
+        401874342: dict(tv='ABC', city='Atlanta', bowl='Peach Bowl', next='Orange Bowl semifinal vs the Rose Bowl winner (Jan 14, Miami Gardens)', roof='dome', elev=300),
+        401874321: dict(tv='ESPN', city='Pasadena, Calif.', bowl='Rose Bowl', next='Orange Bowl semifinal vs the Peach Bowl winner (Jan 14, Miami Gardens)', roof='open', elev=250)}
+# lines as published Dec 20 (DraftKings and market trackers) - used until a live pull is loaded
+fallback = {401874299: {'books': [{'title': 'DraftKings', 'L': 1.5, 'tot': 59.5}, {'title': 'Consensus (College Football News)', 'L': 1.5, 'tot': 59.5}], 'open': 2.5, 'open_tot': 59.5},
+            401874320: {'books': [{'title': 'DraftKings', 'L': -10.5, 'tot': 43.5}, {'title': 'Market tracker (Cleatz)', 'L': -10, 'tot': 43.5}], 'open': -10.5, 'open_tot': 42.5},
+            401874342: {'books': [{'title': 'DraftKings', 'L': -17.5, 'tot': 49.5}, {'title': 'Market tracker (Cleatz)', 'L': -17.5, 'tot': 49.5}], 'open': -16.5, 'open_tot': 47.5},
+            401874321: {'books': [{'title': 'DraftKings', 'L': 3.5, 'tot': 51.5}, {'title': 'Market tracker (Cleatz)', 'L': 3.5, 'tot': 51.5}], 'open': 2.5, 'open_tot': 48.5}}
 games = []
-for _, g in c.iterrows():
+for _, g in c[c.game_id.astype(int).isin(QF)].iterrows():
     gid = int(g.game_id); fb = fallback[gid]
-    games.append({'game_id': str(gid), 'round': 'First Round', 'kickoff': pd.Timestamp(g.date).isoformat(), 'venue': g.venue, 'neutral': False,
+    games.append({'game_id': str(gid), 'round': 'Quarterfinal', 'kickoff': pd.Timestamp(g.date).isoformat(), 'venue': g.venue, 'neutral': True,
                   'home': g.home_team, 'away': g.away_team, **info[gid],
                   'rest_h': int(g.rest_h), 'rest_a': int(g.rest_a), 'x_rest': float(g.x_rest), 'd_st': round(float(g.d_st), 2),
                   'ratings_line': round(float(g.stats), 1),
                   'fallback': fb})
 for gm in games:
     print(gm['away'], '@', gm['home'], gm['rest_a'], gm['rest_h'], gm['d_st'], gm['ratings_line'])
-bracket = [{'bowl': 'Fiesta Bowl', 'round': 'Quarterfinal', 'date': 'Wed Dec 30, 7:30 p.m. ET', 'site': 'State Farm Stadium, Glendale, Ariz.', 'top': 'Utah', 'from': '401874298'},
-           {'bowl': 'Cotton Bowl', 'round': 'Quarterfinal', 'date': 'Fri Jan 1, noon ET', 'site': 'AT&T Stadium, Arlington, Texas', 'top': 'Notre Dame', 'from': '401874296'},
-           {'bowl': 'Peach Bowl', 'round': 'Quarterfinal', 'date': 'Fri Jan 1, 4 p.m. ET', 'site': 'Mercedes-Benz Stadium, Atlanta', 'top': 'Georgia', 'from': '401874295'},
-           {'bowl': 'Rose Bowl', 'round': 'Quarterfinal', 'date': 'Fri Jan 1, 8 p.m. ET', 'site': 'Rose Bowl, Pasadena, Calif.', 'top': 'Wake Forest', 'from': '401874297'},
-           {'bowl': 'Orange Bowl', 'round': 'Semifinal', 'date': 'Thu Jan 14, 7:30 p.m. ET', 'site': 'Hard Rock Stadium, Miami Gardens, Fla.'},
-           {'bowl': 'Sugar Bowl', 'round': 'Semifinal', 'date': 'Fri Jan 15, 7:30 p.m. ET', 'site': 'Caesars Superdome, New Orleans'},
+# first-round results vs the board's published picks (Dec 16 refresh, graded at the consensus line then) and the close
+recap = [{'game': 'Indiana at BYU', 'final': 'BYU 31, Indiana 21', 'pick': 'Indiana +1.5', 'tier': 'Coin flip', 'res': 'L', 'close': 'BYU −1.5', 'clv': 0.0},
+         {'game': 'Iowa at Tennessee', 'final': 'Iowa 25, Tennessee 24', 'pick': 'Tennessee −4.5', 'tier': 'Coin flip', 'res': 'L', 'close': 'Tennessee −3.5', 'clv': -1.0},
+         {'game': 'Boise State at Texas', 'final': 'Texas 44, Boise State 18', 'pick': 'Texas −18.5', 'tier': 'Coin flip', 'res': 'W', 'close': 'Texas −17.5', 'clv': -1.0},
+         {'game': 'Texas Tech at Miami', 'final': 'Miami 35, Texas Tech 33 (2OT)', 'pick': 'Texas Tech +9.5', 'tier': 'Coin flip', 'res': 'W', 'close': 'Miami −7.5', 'clv': 2.0}]
+bracket = [{'bowl': 'Orange Bowl', 'round': 'Semifinal', 'date': 'Thu Jan 14, 7:30 p.m. ET', 'site': 'Hard Rock Stadium, Miami Gardens, Fla.', 'from': ['401874342', '401874321']},
+           {'bowl': 'Sugar Bowl', 'round': 'Semifinal', 'date': 'Fri Jan 15, 7:30 p.m. ET', 'site': 'Caesars Superdome, New Orleans', 'from': ['401874299', '401874320']},
            {'bowl': 'National Championship', 'round': 'Final', 'date': 'Mon Jan 25, 7:30 p.m. ET', 'site': 'Allegiant Stadium, Las Vegas'}]
 sig = [{k: v for k, v in r.items() if k in ('signal', 'label', 'n', 't', 'hit_all', 'top_hit', 'n_top', 'eras', 'reg_t', 'reg_hit', 'reg_n', 'fdr')} for r in A['signals']]
 used = {'d_st': 'used (pooled evidence)', 'x_rest': 'used (postseason only)'}
 for r in sig: r['verdict'] = used.get(r['signal'], 'watch' if abs(r['t']) >= 1.3 else 'no edge')
-out = {'season': 2026, 'generated': '2026-12-16', 'data_through': 'conference championship weekend (Dec 5, 2026)',
+out = {'season': 2026, 'generated': '2026-12-20', 'data_through': 'the first round (Dec 19, 2026)', 'recap': recap,
        'weights': {'st': round(W['d_st'], 4), 'rest': round(W['x_rest_post'], 4)}, 'weights_by_season': m2['weights'],
        'pmf': PMF, 'teams': teams, 'games': games, 'bracket': bracket, 'ratings_pairs': ratings_pairs,
        'backtest': {'acc': A['acc'], 'signals': sig, 'tiers_post': m2['tiers_post'], 'ctx': {k: v for k, v in m2['ctx'].items()}, 'key': m2['key'], 'pinfo': m2['pinfo']}}
