@@ -80,14 +80,7 @@ def build_future(season, upcoming, qb_override, out_override=None):
         t, _, n = x.rpartition("=")
         forced.append((fix_team(pd.Series([t]))[0] if t else None, n.strip().lower()))
     for g in upcoming.itertuples(index=False):
-        wk_inj = inj[(inj.week == g.week)]
-        if wk_inj.empty and len(inj):
-            # this week's report isn't out yet: carry forward the latest report (multi-week injuries stay out)
-            last_wk = inj[inj.week < g.week].week.max()
-            wk_inj = inj[inj.week == last_wk]
-            msg = f"week {g.week}: no injury report yet, using week {last_wk}'s Out/Doubtful list"
-            if msg not in notes:
-                notes.append(msg)
+        wk_inj = inj[(inj.week == g.week)]   # this week's report only; the board's Refresh injuries button covers later news
         out_ids = set(wk_inj[wk_inj.report_status.isin(["Out", "Doubtful"])].gsis_id)
         for t, n in forced:
             m = ros[(ros.full_name.str.lower() == n) & (ros.team.isin([g.home_team, g.away_team]) if t is None else (ros.team == t))]
@@ -192,7 +185,7 @@ def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_overr
         sims_by_game[gid] = simulate_game(tr, pdf[pdf.game_id == gid], kick[kick.game_id == gid], art["disp"], tables,
                                           n_sims=sims, seed=zlib.crc32(gid.encode()))
     return dict(upcoming=upcoming, season=season, sims_by_game=sims_by_game, pdf=pdf, tdf=tdf, kick=kick, feat=feat,
-                notes=notes, now=now, wx=wx_used, fut=fut)
+                notes=notes, now=now, wx=wx_used, fut=fut, disp=art["disp"], tables=tables)
 
 
 def main():

@@ -13,6 +13,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // game count comes from the fixture (built from the latest board/data.json), not a fixed number
 const NG = JSON.parse(fs.readFileSync(path.join(HERE, 'data_plain.json'), 'utf8')).games.length;
+const IX = JSON.parse(fs.readFileSync(path.join(HERE, 'inj_expect.json'), 'utf8'));
 
 function makeDom(url, dataFile, fetchLog) {
   return new JSDOM(html, {
@@ -29,6 +30,7 @@ function makeDom(url, dataFile, fetchLog) {
         const res = (txt, status = 200) => ({ ok: status < 400, status, headers: H, text: async () => txt, json: async () => JSON.parse(txt) });
         if (u.endsWith('data.json')) return res(F(dataFile));
         if (u.endsWith('history_plan.json')) return res(F('history_plan.json'));
+        if (u.includes('site.api.espn.com') && u.includes('/injuries')) return res(F('espn_inj.json'));
         if (u.includes('/historical/') && u.includes('/events?')) return res(JSON.stringify({ timestamp: '2025-09-04T23:30:00Z', data: [{ id: 'h1', home_team: 'Philadelphia Eagles', away_team: 'Dallas Cowboys', commence_time: '2025-09-05T00:20:00Z' }, { id: 'h2', home_team: 'Los Angeles Chargers', away_team: 'Kansas City Chiefs', commence_time: '2025-09-06T00:00:00Z' }] }));
         if (u.includes('/historical/') && u.includes('/odds?')) return res(JSON.stringify({ timestamp: '2025-09-04T23:30:00Z', data: { id: 'h1', bookmakers: [{ key: 'draftkings', markets: [{ key: 'player_reception_yds', outcomes: [{ name: 'Over', description: 'CeeDee Lamb', point: 70.5, price: -115 }] }] }] } }));
         if (u.includes('/events?')) return res(F('events.json'));
@@ -48,6 +50,16 @@ function makeDom(url, dataFile, fetchLog) {
   ok(d.querySelectorAll('#board details.g').length === NG, `board lists ${NG} games`);
   ok(/Pressure test/.test($('#edgeStress').textContent) && /clearly above zero/.test($('#edgeInfo').textContent), 'edge section shows the stress-test note');
   ok($('#lockScr').style.display === 'none', 'no PIN screen for plain data');
+  // live injuries (ESPN fixture): key player Out in his team's first game only; teammates switch to the scenario; QB out holds the team
+  {
+    const I = w.__inj(); const G = (id) => I.find((g) => g.id === id);
+    ok(/ESPN/.test($('#istat').textContent) && /status change/.test($('#istat').textContent), 'injury refresh at load: ' + $('#istat').textContent.slice(0, 120));
+    ok(IX.out_id && !G(IX.gid).ids.includes(IX.out_id), `${IX.out_name} (Out) removed from ${IX.gid}`);
+    ok(G(IX.gid).mk[IX.mate_id]?.[IX.market]?.md === IX.md, `teammate switched to the "${IX.out_name} out" projection (${IX.market} median ${IX.md})`);
+    const later = JSON.parse(F('data_plain.json')).games.find((g) => g.id === IX.later);
+    ok(!later.players.some((p) => p.id === IX.out_id) || G(IX.later).ids.includes(IX.out_id), `${IX.out_name} still projected for his next game (${IX.later}): a designation covers one game`);
+    ok(IX.qb_team && G(IX.qb_gid).hold.length > 0 && G(IX.qb_gid).inj.qbOut.includes(IX.qb_team), `${IX.qb_team} starting QB out: team held back`);
+  }
   // refresh is blocked inside Claude -> fallback opens
   w.fetch = async () => { throw new TypeError('blocked'); };
   $('#okey').value = 'TESTKEY'; $('#okey').dispatchEvent(new w.Event('input'));
@@ -109,6 +121,7 @@ function makeDom(url, dataFile, fetchLog) {
   ok(new RegExp(`Props loaded for ${NG} games`).test($('#ostat').textContent), 'one-tap refresh: ' + $('#ostat').textContent);
   ok(log.filter((u) => /events\/ev\d+\/odds/.test(u)).length === NG && log.some((u) => /regions=us/.test(u) && /player_kicking_points/.test(u)), 'calls each game with all 11 markets');
   ok(d.querySelectorAll('#best tbody tr').length > 0, 'best bets after refresh');
+  ok(!(w.__BEST || []).some((x) => x.g.id === IX.qb_gid && x.p.team === IX.qb_team) && !(w.__BEST || []).some((x) => x.p.id === IX.out_id && x.g.id === IX.gid), 'no best bets for a held-back team or a player ruled out');
   ok(/41,234/.test($('#kpis').textContent), 'credits left shown');
   // per-game refresh with core markets
   $('#mkSet').value = 'core'; const n0 = log.length;
