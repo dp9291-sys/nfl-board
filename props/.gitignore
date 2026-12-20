@@ -1,0 +1,10 @@
+data/
+out/
+board/data.json
+board/data.enc.json
+tests/node_modules/
+tests/*.json
+!tests/package.json
+__pycache__/
+*.pkl
+*.parquet
