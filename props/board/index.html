@@ -266,23 +266,43 @@ async function getJSON(u){const r=await fetch(u,{cache:'no-store'});const txt=aw
  return{j:JSON.parse(txt),rem:r.headers.get('x-requests-remaining'),last:r.headers.get('x-requests-last')}}
 async function refreshLines(onlyGid){const k=$('#okey').value.trim();if(!k){toast('Enter your API key first');$('#okey').focus();return}
  const btn=$('#oRefresh');btn.disabled=true;$('#ostat').textContent='Finding this week\'s games…';
- try{const {j:evs}=await getJSON(evURL(k));for(const ev of evs){const g=gameFor(ev);if(g)EVIDS[g.id]=ev.id}LS.set(skey('evids'),EVIDS);
-  const todo=D.games.filter(g=>(!onlyGid||g.id===onlyGid)&&EVIDS[g.id]&&Date.parse(g.kickoff)>Date.now());
-  if(!todo.length){$('#ostat').textContent='No upcoming games on this board are posted yet (games already under way are never priced).';return}
-  let n=0,used=0,rem=null,unm=0;
-  for(const g of todo){$('#ostat').textContent=`Pulling props: ${g.away} @ ${g.home} (${n+1} of ${todo.length})…`;
-   const r=await getJSON(propsURL(k,EVIDS[g.id]));rem=r.rem??rem;used+=+(r.last||0);const p=parseEvent(r.j);if(p){mergeEvent(p);unm+=p.unmatched.length}n++;await sleep(150)}
-  snapNow(todo.map(g=>g.id));LS.set(skey('live'),LIVE);if(rem!=null)LS.set('nflprops_credits',{rem,ts:Date.now()});
-  $('#ostat').textContent=`Props loaded for ${n} game${n>1?'s':''} (${used} credits${rem!=null?', '+Number(rem).toLocaleString()+' left':''}). ${SNAPS.length} pull${SNAPS.length>1?'s':''} saved for line movement and closing prices.${unm?` ${unm} names not on the board (backups or players the model skips).`:''}`;
-  render();toast('Lines loaded')}
- catch(e){if(e.api){$('#ostat').textContent=e.message+(e.status===401?' Check the key or your remaining credits.':'')}
-  else{$('#ostat').textContent=IN_CLAUDE?'Claude\'s viewer blocks outside requests. Use the paste steps below, or open the GitHub Pages copy of this board for one-tap refresh.':'The request did not go through (network or browser block). Try again, or use the paste steps below.';$('#ofallback').open=true;renderFeeds()}}
- finally{btn.disabled=false}}
+ let evs;
+ try{evs=(await getJSON(evURL(k))).j}
+ catch(e){btn.disabled=false;
+  if(e.api){$('#ostat').textContent=e.message+(e.status===401?' Check the key or your remaining credits.':'')}
+  else{$('#ostat').textContent=IN_CLAUDE?'Claude\'s viewer blocks outside requests. Use the paste steps below, or open the GitHub Pages copy of this board for one-tap refresh.':'The request did not go through (network or browser block). Try again, or use the paste steps below.';$('#ofallback').open=true;renderFeeds()}
+  return}
+ // Event ids come fresh from this list every time: an id remembered from an earlier pull may have been taken down or re-posted.
+ const ids={},start={};for(const ev of Array.isArray(evs)?evs:[]){const g=gameFor(ev);if(g){ids[g.id]=ev.id;start[g.id]=Date.parse(ev.commence_time)||Date.parse(g.kickoff)}}
+ EVIDS=ids;LS.set(skey('evids'),EVIDS);
+ const begun=(g)=>Math.min(start[g.id]||Infinity,Date.parse(g.kickoff))<=Date.now(),nm=(g)=>`${g.away} @ ${g.home}`;
+ const want=D.games.filter(g=>!onlyGid||g.id===onlyGid),skipped=[],loaded=[];let used=0,rem=null,unm=0,stop=null;
+ for(const g of want)if(!ids[g.id]&&!begun(g))skipped.push(`${nm(g)} (not posted)`);
+ const todo=want.filter(g=>ids[g.id]&&!begun(g)),live=want.filter(g=>ids[g.id]&&begun(g)).length;
+ if(!todo.length){btn.disabled=false;$('#ostat').textContent='No upcoming games on this board are posted yet (games already under way are never priced).'+(skipped.length?` Not posted: ${skipped.length}.`:'');renderFeeds();return}
+ try{let i=0;
+  for(const g of todo){i++;
+   if(begun(g)){skipped.push(`${nm(g)} (started)`);continue}   // kicked off while the pull was running
+   $('#ostat').textContent=`Pulling props: ${nm(g)} (${i} of ${todo.length})…`;
+   try{const r=await getJSON(propsURL(k,ids[g.id]));rem=r.rem??rem;used+=+(r.last||0);const p=parseEvent(r.j);
+    if(p&&Object.keys(p.q||{}).length){mergeEvent(p);unm+=p.unmatched.length;loaded.push(g.id)}else skipped.push(`${nm(g)} (no props posted yet)`)}
+   catch(e){
+    if(!e.api||e.status===401||e.status===429){stop=e;break}   // no connection, bad key or out of credits: the rest would fail too
+    skipped.push(`${nm(g)} (${e.status===404||e.status===422?'event no longer listed':'error '+e.status})`)}   // one game's problem never stops the pull
+   await sleep(150)}}
+ finally{btn.disabled=false;
+  if(loaded.length){snapNow(loaded);LS.set(skey('live'),LIVE)}
+  if(rem!=null)LS.set('nflprops_credits',{rem,ts:Date.now()});
+  const why=stop?(stop.api?stop.message+(stop.status===401?' Check the key or your remaining credits.':''):'The connection dropped.'):'';
+  $('#ostat').textContent=(loaded.length?`Props loaded for ${loaded.length} game${loaded.length>1?'s':''} (${used} credits${rem!=null?', '+Number(rem).toLocaleString()+' left':''}). ${SNAPS.length} pull${SNAPS.length>1?'s':''} saved for line movement and closing prices.${unm?` ${unm} names not on the board (backups or players the model skips).`:''}`:'No props loaded.')
+   +(skipped.length?` Skipped ${skipped.length}: ${skipped.join(', ')}.`:'')+(live?` ${live} game${live>1?'s':''} already under way (not priced).`:'')+(stop?` Stopped early: ${why}${loaded.length?' The games above were kept.':''}`:'');
+  renderFeeds();render();if(loaded.length)toast('Lines loaded')}}
 function loadText(txt,src){let j;try{j=JSON.parse(txt)}catch(e){toast('That is not valid JSON');return}
  if(j&&j.message&&!Array.isArray(j)&&!j.bookmakers){toast('The API said: '+String(j.message).slice(0,80));return}
  if(j&&j.kind==='props-history'){toast('That is a history file: send it to Claude');return}
  const evs=Array.isArray(j)?j:j.data&&!Array.isArray(j.data)?[j.data]:Array.isArray(j.data)?j.data:[j];
  let props=0,ids=0;const got=[];
+ if(Array.isArray(j)&&evs.some(ev=>ev&&ev.home_team&&!(ev.bookmakers&&ev.bookmakers.length)))EVIDS={};   // a full event list replaces remembered ids (old ones may be gone)
  for(const ev of evs){if(!ev||!ev.home_team)continue;const g=gameFor(ev);if(!g)continue;
   if(ev.bookmakers&&ev.bookmakers.length){const p=parseEvent(ev);if(p){mergeEvent(p);props++;got.push(g.id)}}else{EVIDS[g.id]=ev.id;ids++}}
  LS.set(skey('evids'),EVIDS);
