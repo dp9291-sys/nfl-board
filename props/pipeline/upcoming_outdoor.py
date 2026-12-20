@@ -8,7 +8,7 @@ from stadiums import STADIUMS
 days = float(sys.argv[1]) if len(sys.argv) > 1 else 8
 g = pd.read_parquet(PROC / "games.parquet")
 g["kick_utc"] = g.kickoff.dt.tz_localize("US/Eastern", ambiguous="NaT", nonexistent="NaT").dt.tz_convert("UTC").dt.tz_localize(None)
-now = pd.Timestamp.utcnow().tz_localize(None)
+now = pd.Timestamp.now('UTC').tz_localize(None)
 up = g[g.result.isna() & (g.kick_utc >= now) & (g.kick_utc <= now + pd.Timedelta(days=days))]
 for r in up.itertuples(index=False):
     lat, lon, roof = STADIUMS.get(r.home_team, (None, None, "outdoor"))

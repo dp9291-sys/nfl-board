@@ -122,7 +122,7 @@ def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_overr
     """Rebuild data, features and simulations for games kicking off in the next `days` days.
     Returns dict(upcoming, season, sims_by_game, pdf, tdf, kick, feat, notes, now)."""
     qb_override = qb_override or {}
-    now = pd.Timestamp(now) if now else pd.Timestamp.utcnow().tz_localize(None)
+    now = pd.Timestamp(now) if now else pd.Timestamp.now('UTC').tz_localize(None)
     build_base.main()
     games = pd.read_parquet(PROC / "games.parquet")
     # nflverse kickoff is US/Eastern local time
