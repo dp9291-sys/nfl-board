@@ -9,6 +9,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const html = fs.readFileSync(process.argv[2] || path.join(HERE, '..', 'board', 'index.html'), 'utf8');
 const F = (f) => fs.readFileSync(path.join(HERE, f), 'utf8');
 const NOW = Date.parse('2026-12-20T15:30:00Z');
+const NG = JSON.parse(F('data_plain.json')).games.length;   // games in this week's fixture (was hard-coded 13)
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -43,7 +44,7 @@ function makeDom(url, dataFile, fetchLog) {
   const errs = []; w.addEventListener('error', (e) => errs.push(e.message + ' @' + (e.error && e.error.stack || '').split('\n').slice(0,3).join(' | ')));
   await wait(400);
   ok(/player props/.test($('#title').textContent), 'title: ' + $('#title').textContent.slice(0, 70));
-  ok(d.querySelectorAll('#board details.g').length === 13, 'board lists 13 games');
+  ok(d.querySelectorAll('#board details.g').length === NG, 'board lists ' + NG + ' games');
   ok($('#lockScr').style.display === 'none', 'no PIN screen for plain data');
   // refresh is blocked inside Claude -> fallback opens
   w.fetch = async () => { throw new TypeError('blocked'); };
@@ -52,7 +53,7 @@ function makeDom(url, dataFile, fetchLog) {
   ok(/blocks outside requests/.test($('#ostat').textContent) && $('#ofallback').open, 'refresh fails gracefully in Claude and opens the paste steps');
   // paste event list, then a game's props
   const ta = $('#opaste'); ta.value = F('events.json'); ta.dispatchEvent(new w.Event('change')); await wait(50);
-  ok(/Found 13 game IDs/.test($('#ostat').textContent), 'event list paste: ' + $('#ostat').textContent);
+  ok(new RegExp('Found ' + NG + ' game IDs').test($('#ostat').textContent), 'event list paste: ' + $('#ostat').textContent);
   ok(d.querySelectorAll('#gameFeeds a').length >= 12, 'per-game props links appear');
   ta.value = JSON.stringify(JSON.parse(F('odds.json')).ev0); ta.dispatchEvent(new w.Event('change')); await wait(50);
   ok(/Loaded props for 1 game/.test($('#ostat').textContent), 'props paste loads');
@@ -101,8 +102,8 @@ function makeDom(url, dataFile, fetchLog) {
   $('#okey').value = 'TESTKEY'; $('#okey').dispatchEvent(new w.Event('input'));
   ok(w.localStorage.getItem('nflats_okey') === '"TESTKEY"', 'key saved under the same browser key as the ATS board');
   $('#oRefresh').click(); await wait(5000);
-  ok(/Props loaded for 13 games/.test($('#ostat').textContent), 'one-tap refresh: ' + $('#ostat').textContent);
-  ok(log.filter((u) => /events\/ev\d+\/odds/.test(u)).length === 13 && log.some((u) => /regions=us/.test(u) && /player_kicking_points/.test(u)), 'calls each game with all 11 markets');
+  ok(new RegExp('Props loaded for ' + NG + ' games').test($('#ostat').textContent), 'one-tap refresh: ' + $('#ostat').textContent);
+  ok(log.filter((u) => /events\/ev\d+\/odds/.test(u)).length === NG && log.some((u) => /regions=us/.test(u) && /player_kicking_points/.test(u)), 'calls each game with all 11 markets');
   ok(d.querySelectorAll('#best tbody tr').length > 0, 'best bets after refresh');
   ok(/41,234/.test($('#kpis').textContent), 'credits left shown');
   // per-game refresh with core markets
