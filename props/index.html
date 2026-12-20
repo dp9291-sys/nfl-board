@@ -100,18 +100,21 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
 </div></section>
 
 <div class="ctrl"><div class="wrap">
- <div><label for="trust">Weight on model vs market: <b id="trustv"></b></label><input type="range" id="trust" min="0" max="1" step="0.05"></div>
+ <div><label for="trust">Model influence: <b id="trustv"></b></label><input type="range" id="trust" min="0" max="2" step="0.1"></div>
  <div><label for="bank">Bankroll ($)</label><input type="number" id="bank" step="50" value="1000"></div>
  <div><label for="kf">Kelly fraction</label><select id="kf"><option value="0.125">1/8</option><option value="0.25" selected>1/4</option><option value="0.5">1/2</option></select></div>
  <div><label for="fMk">Market</label><select id="fMk"><option value="">All markets</option></select></div>
  <div><label for="fQ">Player</label><input id="fQ" type="search" placeholder="Search" style="width:150px"></div>
- <div class="small mut" style="max-width:300px">Tiers are provisional: <b>A</b> = EV <span id="tA"></span>+, <b>B</b> = <span id="tB"></span>–<span id="tA2"></span>. The odds backtest will replace them with tested thresholds.</div>
+ <div class="small mut" style="max-width:340px" id="tierTxt">Tiers are provisional: <b>A</b> = EV <span id="tA"></span>+, <b>B</b> = <span id="tB"></span>–<span id="tA2"></span>.</div>
 </div></div>
 
 <section class="band" style="padding-top:20px"><div class="wrap">
 <h2>Best bets at your books</h2>
 <p class="mut small" id="bbNote">Bets appear once lines are loaded.</p>
 <div class="scroll"><table class="t stack" id="best"></table></div>
+<details id="watchBox" style="margin-top:14px"><summary class="small"><b>Watch list</b> <span class="mut" id="watchN"></span></summary>
+<p class="note">Unders on receiving yards and receptions with EV 2–10% made money over 2023–2026 but did not pass the discovery test, so they are shown without stakes. Track them in your log if you like.</p>
+<div class="scroll"><table class="t stack" id="watch"></table></div></details>
 </div></section>
 
 <section class="band" style="background:var(--turf2)"><div class="wrap">
@@ -159,13 +162,17 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
 
 <section class="band" style="background:var(--turf2)"><div class="wrap">
 <h2>How good are the projections?</h2>
-<p class="mut small" style="max-width:820px">Walk-forward test, 2021 to now: each season predicted by models fit only on earlier seasons, scored against what happened. Baseline = the player's 4-game weighted average. Brier skill above 0 means the over/under chances add information. <b>Beating a rolling average is not beating the book</b>: profit and line value get tested once the line history above is loaded.</p>
+<p class="mut small" style="max-width:820px">Projection accuracy, 2021 to now: each season predicted by models fit only on earlier seasons, scored against what happened. Baseline = the player's 4-game weighted average. Brier skill above 0 means the over/under chances add information.</p>
 <div class="scroll"><table class="t stack" id="bt"></table></div>
+<h3 style="margin-top:22px" id="edgeH">Against real closing lines</h3>
+<p class="mut small" style="max-width:860px" id="edgeTxt">Not tested yet.</p>
+<div class="scroll"><table class="t stack" id="edgeT"></table></div>
+<p class="note" id="edgeInfo"></p>
 <details style="margin-top:16px"><summary class="small"><b>How a line is priced</b></summary>
 <ul class="small" style="max-width:860px">
 <li><b>Model chance</b> comes straight from the simulated distribution at the exact line (whole-number lines get a push chance), then calibrated with a correction fit on the backtest.</li>
 <li><b>Market chance</b> is the de-vigged consensus of every book quoting that line. Yes-only anytime-TD prices have an assumed 10% margin removed.</li>
-<li><b>Blend:</b> on the log-odds scale, weight × model + (1 − weight) × market. 0.5 is an untested default; the odds backtest measures how much weight the model has earned.</li>
+<li><b>Blend:</b> a logistic fit on 2023–2026 closing lines combines the model and the market on the log-odds scale; the model earns about a tenth to a fifth of the weight. "Model influence" scales the model's part: 1.0× is the tested fit, 0 is the market alone.</li>
 <li><b>Expected value</b> uses your book's actual price; a push returns the stake. Stakes are your Kelly fraction of full Kelly, capped at <span id="capTxt"></span> of bankroll, A and B tiers only. At most 6 bets per game count toward the board to limit correlated exposure.</li>
 <li><b>Data limits:</b> injuries, starters and weather are as of the build time shown above. A late scratch is not in the numbers: check news before betting.</li>
 </ul></details>
@@ -216,12 +223,16 @@ function marketFair(quotes,mk,L){const f=[];for(const q of quotes){if(q.line!==L
 function price(p,mk,L,overAm,underAm,quotes){const d=p.mk[mk];if(!d)return null;
  const {over,push}=modelAt(d,L);const pc=push<1?over/(1-push):0;const pm=calibrate(mk,pc);
  const mf=quotes?marketFair(quotes,mk,L):(overAm!=null&&underAm!=null?(()=>{const io=1/dec(overAm),iu=1/dec(underAm);return io/(io+iu)})():null);
- const w=+S.trust;const pf=mf==null?pm:sig(w*logit(pm)+(1-w)*logit(mf));
+ const w=+S.trust,B=D.blend&&D.blend[GROUP[mk]];
+ const pf=mf==null?pm:B?sig(w*B[0]*logit(pc)+B[1]*logit(mf)+B[2]):sig(w*logit(pm)+(1-w)*logit(mf));
  const po=pf*(1-push),pu=(1-pf)*(1-push);
  const evO=overAm==null?null:po*(dec(overAm)-1)-pu,evU=underAm==null?null:pu*(dec(underAm)-1)-po;
  return{po,pu,push,pm,mf,evO,evU}}
-function tierOf(ev){return ev>=D.tiers.A?'a':ev>=D.tiers.B?'b':'pass'}
-function stakeOf(ev,pw,pl,am){if(ev<D.tiers.B)return 0;const b=dec(am)-1;const k=Math.max(0,(b*pw-pl)/(b*(pw+pl)));return Math.min(S.bank*D.kelly_cap,S.bank*S.kf*k)}
+function tierOf(ev,mk,side){if(!D.rules)return ev>=D.tiers.A?'a':ev>=D.tiers.B?'b':'pass';
+ for(const r of D.rules)if(r.market===mk&&r.side===side&&ev>=r.ev_min&&ev<=r.ev_max)return r.tier;
+ for(const r of D.watch||[])if(r.market===mk&&r.side===side&&ev>=r.ev_min&&ev<=r.ev_max)return'watch';return'pass'}
+const TAG={a:'TIER A',b:'TIER B',watch:'WATCH',pass:'PASS'};
+function stakeOf(ev,pw,pl,am,t){if(t?!(t==='a'||t==='b'):ev<D.tiers.B)return 0;const b=dec(am)-1;const k=Math.max(0,(b*pw-pl)/(b*(pw+pl)));return Math.min(S.bank*D.kelly_cap,S.bank*S.kf*k)}
 
 /* ---------- odds parsing ---------- */
 function gameFor(ev){const h=TEAMN[ev.home_team],a=TEAMN[ev.away_team];if(!h||!a)return null;
@@ -292,21 +303,23 @@ function allPriced(){const out=[];const mine=myBooks();
      if(!best[k]||ev>best[k].ev)best[k]={g,p,mk,side,line:q.line,book:q.book,title:q.title,am:side==='over'?q.over:q.under,ev,pw:side==='over'?r.po:r.pu,pl:side==='over'?r.pu:r.po,push:r.push,mf:r.mf==null?null:(side==='over'?r.mf:1-r.mf),pm:side==='over'?r.pm:1-r.pm,started}}}
    out.push(...Object.values(best))}}
  return out}
-function bestBets(){const pr=allPriced().filter(x=>!x.started&&x.ev>=D.tiers.B);
+function bestBets(kind){const want=kind==='watch'?['watch']:['a','b'];
+ const pr=allPriced().filter(x=>{x.tier=tierOf(x.ev,x.mk,x.side);return!x.started&&want.includes(x.tier)});
  const byKey={};for(const x of pr){const k=x.g.id+x.p.id+x.mk;if(!byKey[k]||x.ev>byKey[k].ev)byKey[k]=x}
  const list=Object.values(byKey).sort((a,b)=>b.ev-a.ev);const per={},keep=[];
  for(const x of list){per[x.g.id]=(per[x.g.id]||0)+1;if(per[x.g.id]<=MAX_PER_GAME)keep.push(x)}
- for(const x of keep)x.stake=stakeOf(x.ev,x.pw,x.pl,x.am);return keep}
+ for(const x of keep)x.stake=stakeOf(x.ev,x.pw,x.pl,x.am,x.tier);return keep}
 const passF=(p,mk)=>(!S.fMk||S.fMk===mk)&&(!S.fQ||norm(p.name).includes(norm(S.fQ)));
 
 /* ---------- render ---------- */
 function render(){if(!D)return;renderBooks();
- const bets=bestBets().filter(x=>passF(x.p,x.mk));const nA=bets.filter(x=>tierOf(x.ev)==='a').length;
+ const bets=bestBets().filter(x=>passF(x.p,x.mk));const nA=bets.filter(x=>x.tier==='a').length;const watch=bestBets('watch').filter(x=>passF(x.p,x.mk));
  const loaded=Object.keys(LIVE).length;const cr=LS.get('nflprops_credits',null);
- $('#kpis').innerHTML=[[D.games.length,'games'],[D.games.reduce((s,g)=>s+g.players.length,0),'players projected'],[loaded?nA:'—','tier A bets'],[loaded?bets.length:'—','A + B bets'],[cr?Number(cr.rem).toLocaleString():'—','Odds API credits left']].map(([b,s])=>`<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
- $('#bbNote').textContent=loaded?(bets.length?`Sorted by expected value. Priced at ${[...myBooks()].map(k=>BOOKS[k]||k).join(', ')}; at most ${MAX_PER_GAME} per game.`:'No bets clear the tier B bar at your books right now.'):'Bets appear once lines are loaded (Refresh lines above, or paste a feed).';
- $('#best').innerHTML=bets.length?`<thead><tr><th>Player</th><th>Bet</th><th>Book</th><th class="r">Model</th><th class="r">Market</th><th class="r">EV</th><th>Tier</th><th class="r">Stake</th><th></th></tr></thead><tbody>`+bets.map((x,i)=>`<tr><td><b>${esc(x.p.name)}</b><small>${esc(x.p.team)} ${esc(x.p.pos)} · ${esc(x.g.away)} @ ${esc(x.g.home)}${x.p.st?' · '+esc(x.p.st):''}</small></td><td>${esc(MK[x.mk])}<small>${esc(x.mk==='anytime_td'?(x.side==='over'?'Yes':'No'):(x.side==='over'?'Over ':'Under ')+x.line)}</small></td><td>${esc(x.title)}<small>${esc(odds(x.am))}</small></td><td class="r">${pct(x.pw)}</td><td class="r">${pct(x.mf==null?null:x.mf*(1-x.push))}</td><td class="r pos">${evf(x.ev)}</td><td><span class="tag ${tierOf(x.ev)}">${tierOf(x.ev)==='a'?'TIER A':'TIER B'}</span></td><td class="r">$${x.stake.toFixed(0)}</td><td><button data-logbest="${i}">Log</button></td></tr>`).join('')+'</tbody>':'';
- window.__BEST=bets;
+ $('#kpis').innerHTML=[[D.games.length,'games'],[D.games.reduce((s,g)=>s+g.players.length,0),'players projected'],[loaded?nA:'—','tier A bets'],[loaded?bets.length:'—','A + B bets'],[loaded?watch.length:'—','on the watch list'],[cr?Number(cr.rem).toLocaleString():'—','Odds API credits left']].map(([b,s])=>`<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+ $('#bbNote').textContent=loaded?(bets.length?`Sorted by expected value. Priced at ${[...myBooks()].map(k=>BOOKS[k]||k).join(', ')}; at most ${MAX_PER_GAME} per game.${D.rules?' Only bets that match a tested rule are listed.':''}`:(D.rules?'No bets match a tested rule at your books right now. That is normal for most of the week: the tested edge is rushing-yards unders priced close to kickoff.':'No bets clear the tier B bar at your books right now.')):'Bets appear once lines are loaded (Refresh lines above, or paste a feed).';
+ $('#best').innerHTML=bets.length?`<thead><tr><th>Player</th><th>Bet</th><th>Book</th><th class="r">Model</th><th class="r">Market</th><th class="r">EV</th><th>Tier</th><th class="r">Stake</th><th></th></tr></thead><tbody>`+bets.map((x,i)=>`<tr><td><b>${esc(x.p.name)}</b><small>${esc(x.p.team)} ${esc(x.p.pos)} · ${esc(x.g.away)} @ ${esc(x.g.home)}${x.p.st?' · '+esc(x.p.st):''}</small></td><td>${esc(MK[x.mk])}<small>${esc(x.mk==='anytime_td'?(x.side==='over'?'Yes':'No'):(x.side==='over'?'Over ':'Under ')+x.line)}</small></td><td>${esc(x.title)}<small>${esc(odds(x.am))}</small></td><td class="r">${pct(x.pw)}</td><td class="r">${pct(x.mf==null?null:x.mf*(1-x.push))}</td><td class="r pos">${evf(x.ev)}</td><td><span class="tag ${x.tier}">${TAG[x.tier]}</span></td><td class="r">$${x.stake.toFixed(0)}</td><td><button data-logbest="${i}">Log</button></td></tr>`).join('')+'</tbody>':'';
+ window.__BEST=bets;window.__WATCH=watch;$('#watchN').textContent=loaded?`(${watch.length})`:'';
+ $('#watch').innerHTML=watch.length?`<thead><tr><th>Player</th><th>Bet</th><th>Book</th><th class="r">Model</th><th class="r">EV</th><th></th></tr></thead><tbody>`+watch.map((x,i)=>`<tr><td><b>${esc(x.p.name)}</b><small>${esc(x.p.team)} ${esc(x.p.pos)} · ${esc(x.g.away)} @ ${esc(x.g.home)}</small></td><td>${esc(MK[x.mk])}<small>Under ${esc(x.line)}</small></td><td>${esc(x.title)}<small>${esc(odds(x.am))}</small></td><td class="r">${pct(x.pw)}</td><td class="r">${evf(x.ev)}</td><td><button data-logwatch="${i}">Log</button></td></tr>`).join('')+'</tbody>':'';
  $('#board').innerHTML=D.games.map(g=>gameHTML(g)).join('');
  const nt=(D.notes||[]).map(n=>`<p class="note">${esc(n)}</p>`).join('');$('#notes').innerHTML=nt;
  renderLog();saveSettings()}
@@ -326,14 +339,14 @@ function panelHTML(g){const L=LIVE[g.id];const mine=myBooks();const rows=[];
   if(qs.length){const cnt={};for(const q of qs)cnt[q.line]=(cnt[q.line]||0)+1;cons=+Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0][0];
    for(const q of qs){if(!mine.has(q.book)||q.line!==cons)continue;if(q.over!=null&&(!bo||q.over>bo.am))bo={am:q.over,t:q.title};if(q.under!=null&&(!bu||q.under>bu.am))bu={am:q.under,t:q.title}}
    r=price(p,mk,cons,bo?.am??null,bu?.am??null,qs)}
-  const evb=r?Math.max(r.evO??-9,r.evU??-9):null;const side=r&&evb>-9?((r.evO??-9)>=(r.evU??-9)?'over':'under'):null;
+  const evb=r?Math.max(r.evO??-9,r.evU??-9):null;const side=r&&evb>-9?((r.evO??-9)>=(r.evU??-9)?'over':'under'):null;const tg=side?tierOf(evb,mk,side):null;
   rows.push(`<tr><td><b>${esc(p.name)}</b><small>${esc(p.team)} ${esc(p.pos)}${p.st?' · '+esc(p.st):''}</small></td><td>${esc(MK[mk])}</td>
   <td class="r">${mk==='anytime_td'?pct(pge(d,1)):esc(d.md)}<small>${mk==='anytime_td'?'fair '+esc(odds(fairAm(pge(d,1)))):esc(d.q[0])+'–'+esc(d.q[1])}</small></td>
   <td class="r">${cons==null?'—':esc(mk==='anytime_td'?'Yes':cons)}<small>${qs.length?qs.length+' quote'+(qs.length>1?'s':''):''}</small></td>
   <td class="r">${bo?esc(odds(bo.am)):'—'}<small>${bo?esc(bo.t):''}</small></td><td class="r">${bu?esc(odds(bu.am)):'—'}<small>${bu?esc(bu.t):''}</small></td>
   <td class="r">${r?pct(r.po):'—'}<small>${r&&r.mf!=null?'mkt '+pct(r.mf*(1-r.push)):''}</small></td>
   <td class="r ${evb>0?'pos':'neg'}">${evb!=null&&evb>-9?evf(evb):'—'}<small>${side?(side==='over'?(mk==='anytime_td'?'Yes':'Over'):(mk==='anytime_td'?'No':'Under')):''}</small></td>
-  <td>${evb!=null&&evb>-9?`<span class="tag ${tierOf(evb)}">${tierOf(evb)==='a'?'A':tierOf(evb)==='b'?'B':'PASS'}</span>`:''}</td></tr>`)}
+  <td>${tg?`<span class="tag ${tg}">${tg==='a'?'A':tg==='b'?'B':tg==='watch'?'WATCH':'PASS'}</span>`:''}</td></tr>`)}
  return `<div class="panel"><div class="row" style="margin:0 0 8px"><button data-rg="${esc(g.id)}">Refresh this game's lines</button><span class="small mut">Model median with its 10th–90th percentile range; best Over and Under prices at your books at the consensus line.</span></div>
  <div class="scroll"><table class="t stack"><thead><tr><th>Player</th><th>Market</th><th class="r">Model</th><th class="r">Line</th><th class="r">Best over</th><th class="r">Best under</th><th class="r">Over chance</th><th class="r">Best EV</th><th>Call</th></tr></thead><tbody>${rows.join('')||'<tr><td colspan="9" class="mut">No players match the filters.</td></tr>'}</tbody></table></div></div>`}
 
@@ -348,10 +361,12 @@ function calcRun(){const f=calcFind();const out=$('#cRes');if(!f){out.textConten
  const qs=LIVE[f.g.id]?.q[f.p.id]?.[mk];const r=price(f.p,mk,L,o,u,qs&&qs.some(q=>q.line===L)?qs:null);
  const d=f.p.mk[mk];const nm=mk==='anytime_td'?['Yes','No']:['Over','Under'];
  out.innerHTML=`${esc(f.p.name)} ${esc(MK[mk])} ${esc(lineTxt(mk,L))}: model median ${esc(d.md)}. ${nm[0]} ${pct(r.po)} (fair ${esc(odds(fairAm(r.po/(1-r.push))))}), ${nm[1]} ${pct(r.pu)}${r.push>0.0005?`, push ${pct(r.push)}`:''}.`+
-  (o!=null?`<br>${nm[0]} at ${esc(odds(o))}: EV <span class="${r.evO>0?'pos':'neg'}">${evf(r.evO)}</span>${r.evO>=D.tiers.B?` · tier ${tierOf(r.evO).toUpperCase()} · stake $${stakeOf(r.evO,r.po,r.pu,o).toFixed(0)} <button data-logcalc="over">Log it</button>`:''}`:'')+
-  (u!=null?`<br>${nm[1]} at ${esc(odds(u))}: EV <span class="${r.evU>0?'pos':'neg'}">${evf(r.evU)}</span>${r.evU>=D.tiers.B?` · tier ${tierOf(r.evU).toUpperCase()} · stake $${stakeOf(r.evU,r.pu,r.po,u).toFixed(0)} <button data-logcalc="under">Log it</button>`:''}`:'')+
+  (o!=null?`<br>${nm[0]} at ${esc(odds(o))}: EV <span class="${r.evO>0?'pos':'neg'}">${evf(r.evO)}</span>${calcTag(r.evO,mk,'over',r.po,r.pu,o)}`:'')+
+  (u!=null?`<br>${nm[1]} at ${esc(odds(u))}: EV <span class="${r.evU>0?'pos':'neg'}">${evf(r.evU)}</span>${calcTag(r.evU,mk,'under',r.pu,r.po,u)}`:'')+
   (r.mf==null?'<br><span class="small mut">No two-sided market price at this line, so this is the model alone (calibrated).</span>':`<br><span class="small mut">Market fair ${nm[0].toLowerCase()} chance ${pct(r.mf*(1-r.push))}; blended at weight ${(+S.trust).toFixed(2)}.</span>`)}
 
+function calcTag(ev,mk,side,pw,pl,am){const t=tierOf(ev,mk,side);if(t==='a'||t==='b')return ` · ${TAG[t]} · stake $${stakeOf(ev,pw,pl,am,t).toFixed(0)} <button data-logcalc="${side}">Log it</button>`;
+ if(t==='watch')return ' · watch list <button data-logcalc="'+side+'">Log it</button>';return D.rules&&ev>0?' · <span class="mut">no tested rule covers this bet</span>':''}
 /* ---------- bet log + CLV ---------- */
 function closingFor(b){const g=D.games.find(x=>x.id===b.gid);if(!g)return null;const ko=Date.parse(g.kickoff);let best=null;
  for(const sn of SNAPS){if(sn.ts>=ko||!sn.g[b.gid]||!sn.g[b.gid][b.pid]||!sn.g[b.gid][b.pid][b.mk])continue;const qs=sn.g[b.gid][b.pid][b.mk].map(([book,line,over,under])=>({book,line,over,under}));
@@ -381,7 +396,7 @@ function logBet(x){saveBet({id:'pb'+Date.now(),ts:Date.now(),wk:`${D.season} W${
 /* ---------- CSV of all priced props ---------- */
 function exportCSV(){const pr=allPriced();if(!pr.length){toast('Load lines first');return}
  const head=['game','kickoff','player','team','pos','market','side','line','book','price','model_prob','market_prob','ev','tier'];
- const rows=pr.map(x=>[`${x.g.away} @ ${x.g.home}`,x.g.kickoff,x.p.name,x.p.team,x.p.pos,MK[x.mk],x.side,x.line,x.title,x.am,x.pw.toFixed(4),x.mf==null?'':(x.mf*(1-x.push)).toFixed(4),x.ev.toFixed(4),tierOf(x.ev)]);
+ const rows=pr.map(x=>[`${x.g.away} @ ${x.g.home}`,x.g.kickoff,x.p.name,x.p.team,x.p.pos,MK[x.mk],x.side,x.line,x.title,x.am,x.pw.toFixed(4),x.mf==null?'':(x.mf*(1-x.push)).toFixed(4),x.ev.toFixed(4),tierOf(x.ev,x.mk,x.side)]);
  const csv=[head].concat(rows).map(r=>r.map(v=>/[",\n]/.test(String(v))?`"${String(v).replace(/"/g,'""')}"`:v).join(',')).join('\n');
  download(new Blob([csv],{type:'text/csv'}),'nfl-props-priced-'+new Date().toISOString().slice(0,10)+'.csv')}
 async function download(blob,name){try{const dl=window.claude?.use?await claude.use('downloads'):null;if(dl){await dl.save({filename:name,data:blob});return}}catch(e){}
@@ -430,18 +445,25 @@ async function hDownload(){const all=await HDB.all();const snaps={};for(const[k,
 function renderBT(){const b=D.backtest||[];if(!b.length){$('#bt').innerHTML='';return}
  $('#bt').innerHTML=`<thead><tr><th>Market</th><th class="r">Projections</th><th class="r">Miss: model</th><th class="r">Miss: baseline</th><th class="r">Smaller miss</th><th class="r">Brier skill</th></tr></thead><tbody>`+b.map(r=>`<tr><td>${esc(r.market)}</td><td class="r">${(+r.n).toLocaleString()}</td><td class="r">${esc(r.mae_model)}</td><td class="r">${esc(r.mae_naive)}</td><td class="r pos">${esc(r.mae_improve_pct)}%</td><td class="r">${(+r.brier_skill).toFixed(3)}</td></tr>`).join('')+'</tbody>'}
 
+function renderEdge(){const E=D.edge;if(!E)return;
+ $('#tierTxt').innerHTML='Tested rules: <b>A</b> = rushing-yards under at EV 4–10%, <b>B</b> = rushing-yards under at EV 2–4%. Everything else is a pass; receiving-yards and receptions unders are on the watch list.';
+ $('#edgeTxt').textContent=E.source;
+ $('#edgeT').innerHTML=`<thead><tr><th>Bets</th><th class="r">Count</th><th class="r">Won</th><th class="r">Return</th><th class="r">t</th><th class="r">By season (23 / 24 / 25 / 26)</th></tr></thead><tbody>`+E.rules.map(r=>`<tr><td><b>${esc(r.label)}</b></td><td class="r">${(+r.n).toLocaleString()}</td><td class="r">${pct(r.hit)}</td><td class="r ${r.roi>0?'pos':'neg'}">${evf(r.roi)}</td><td class="r">${esc(r.t)}</td><td class="r">${Object.values(r.by_season).map(v=>evf(v)).join(' / ')}</td></tr>`).join('')+'</tbody>';
+ const bl=Object.fromEntries((E.blind||[]).map(b=>[b.market+'|'+b.side,b]));const f=(k)=>bl[k]?evf(bl[k].roi):'—';
+ $('#edgeInfo').textContent=`Betting blind at the better of DraftKings and FanDuel: overs lost (rec yds ${f('rec_yds|over')}, receptions ${f('receptions|over')}, rush yds ${f('rush_yds|over')}, anytime TD ${f('anytime_td|over')}); unders were close to even (receptions ${f('receptions|under')}, rush yds ${f('rush_yds|under')}). Out of sample the model added information beyond the market in every group, but it earns only ${E.info.map(i=>Math.round(100*i.model_share)+'%').join(' / ')} of the weight (counts / touchdowns / yards). Return is per $1 staked; t above 2 is strong evidence. Bets were placed at closing lines (50 minutes before kickoff); earlier lines are untested.`}
 /* ---------- settings ---------- */
 function saveSettings(){LS.set('nflprops_set',S)}
-function readCtl(){S={...S,trust:+$('#trust').value,bank:+$('#bank').value||1000,kf:+$('#kf').value,fMk:$('#fMk').value,fQ:$('#fQ').value.trim()};$('#trustv').textContent=(+S.trust).toFixed(2)+(Math.abs(S.trust-D.trust_default)<.001?' (untested default)':'')}
+function readCtl(){S={...S,trust:+$('#trust').value,bank:+$('#bank').value||1000,kf:+$('#kf').value,fMk:$('#fMk').value,fQ:$('#fQ').value.trim()};$('#trustv').textContent=D.blend?(+S.trust).toFixed(1)+'×'+(Math.abs(S.trust-1)<.001?' (tested)':''):(+S.trust).toFixed(2)+(Math.abs(S.trust-D.trust_default)<.001?' (untested default)':'')}
 
 /* ---------- events ---------- */
 $('#board').addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matches('details.g'))return;const id=d.dataset.id;
  if(d.open&&!open.has(id)){open.add(id);d.insertAdjacentHTML('beforeend',panelHTML(D.games.find(g=>g.id===id)))}else if(!d.open){open.delete(id);d.querySelector('.panel')?.remove()}},true);
 $('#board').addEventListener('click',e=>{const b=e.target.closest('[data-rg]');if(b)refreshLines(b.dataset.rg)});
 $('#best').addEventListener('click',e=>{const b=e.target.closest('[data-logbest]');if(b)logBet(window.__BEST[+b.dataset.logbest])});
+$('#watch').addEventListener('click',e=>{const b=e.target.closest('[data-logwatch]');if(b)logBet({...window.__WATCH[+b.dataset.logwatch],stake:Math.max(1,Math.round(S.bank*.005))})});
 $('#cRes').addEventListener('click',e=>{const b=e.target.closest('[data-logcalc]');if(!b)return;const f=calcFind();const mk=$('#cM').value,L=+$('#cL').value,side=b.dataset.logcalc;const am=+(side==='over'?$('#cO').value:$('#cU').value);
  const o=$('#cO').value===''?null:+$('#cO').value,u=$('#cU').value===''?null:+$('#cU').value;const qs=LIVE[f.g.id]?.q[f.p.id]?.[mk];const r=price(f.p,mk,L,o,u,qs&&qs.some(q=>q.line===L)?qs:null);
- const ev=side==='over'?r.evO:r.evU;logBet({g:f.g,p:f.p,mk,side,line:L,book:'',title:'my book',am,pw:side==='over'?r.po:r.pu,stake:stakeOf(ev,side==='over'?r.po:r.pu,side==='over'?r.pu:r.po,am)})});
+ const ev=side==='over'?r.evO:r.evU;logBet({g:f.g,p:f.p,mk,side,line:L,book:'',title:'my book',am,pw:side==='over'?r.po:r.pu,stake:stakeOf(ev,side==='over'?r.po:r.pu,side==='over'?r.pu:r.po,am,tierOf(ev,mk,side))})});
 for(const id of['cP'])$('#'+id).addEventListener('change',()=>{$('#cL').value='';calcMarkets();calcRun()});
 $('#cM').addEventListener('change',()=>{$('#cL').value='';calcMarkets();calcRun()});
 for(const id of['cL','cO','cU'])$('#'+id).addEventListener('input',calcRun);
@@ -484,10 +506,11 @@ async function boot(){let j;try{j=await (await fetch('data.json',{cache:'no-cach
  ODDS2MK=Object.fromEntries(Object.entries(D.markets).map(([k,v])=>[v,k]));
  for(const g of D.games){const ix={};for(const p of g.players)for(const n of(p.alt||[norm(p.name)]).concat([norm(p.name)]))ix[n]=p;INDEX[g.id]=ix}
  S=Object.assign({trust:D.trust_default,bank:1000,kf:.25,fMk:'',fQ:''},LS.get('nflprops_set',{}));
+ if(D.blend&&S.v!==2){S.v=2;S.trust=1}
  $('#trust').value=S.trust;$('#bank').value=S.bank;$('#kf').value=S.kf;
  $('#fMk').innerHTML='<option value="">All markets</option>'+Object.entries(MK).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('#fMk').value=S.fMk||'';$('#fQ').value=S.fQ||'';
  $('#tA').textContent=$('#tA2').textContent=Math.round(D.tiers.A*100)+'%';$('#tB').textContent=Math.round(D.tiers.B*100)+'%';$('#capTxt').textContent=(D.kelly_cap*100).toFixed(1)+'%';
- readCtl();MYB=LS.get('nflprops_books',null);
+ readCtl();MYB=LS.get('nflprops_books',null);renderEdge();
  const wk=D.weeks.length>1?'Weeks '+D.weeks.join('–'):'Week '+D.weeks[0];
  $('#title').textContent=`${wk} player props: ${D.games.length} games, every line priced from 10,000 simulations.`;
  $('#asof').textContent=`Model built ${new Date(D.generated).toLocaleString()} with games through ${D.data_through}; injuries, starters and weather as of then.`;
