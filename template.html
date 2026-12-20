@@ -146,7 +146,7 @@ textarea{font:14px ui-monospace,monospace;width:100%;border:1px solid var(--line
 
 <section class="band"><div class="wrap">
 <h2>Model health</h2>
-<div class="grid2"><div><table class="t" id="hlth"></table></div>
+<div class="grid2"><div><table class="t" id="hlth"></table><p class="note" id="hRead"></p></div>
 <div><h3 style="margin-top:0">This season, week by week</h3><div class="small" id="hWeeks"></div>
 <p class="note">Spread picks at the posted closing line. Full results, wind unders and every pick are in <a href="#seasonTitle">Season results</a> below.</p>
 <div class="row" style="margin-top:10px"><button id="expLog">Export prediction log</button></div>
@@ -686,6 +686,24 @@ const expoFac=g=>(GFAC[g.game_id]||1)*WKSCALE;
 function exposure(){GFAC={};WKSCALE=1;let tot=0;
  for(const g of D.games){const r=calc(g),u=totCalc(g),s=(r.rawStake||0)+(u.rawStake||0);if(s>S.bank*EXPO.game)GFAC[g.game_id]=S.bank*EXPO.game/s;tot+=s*(GFAC[g.game_id]||1)}
  EXPO_RAW=tot;if(tot>S.bank*EXPO.week)WKSCALE=S.bank*EXPO.week/tot;return tot*WKSCALE}
+/* post-game check of the spread rule: did the leaned-to team actually win the special-teams plays? */
+const pcW=x=>x&&x.w+x.l?(100*x.w/(x.w+x.l)).toFixed(1)+'%':'—';
+const stSpan=R=>{const b=R&&R.baseline_seasons;return b&&b.length?`${b[0]}–${String(b[1]).slice(2)}`:'past seasons'};
+function stReadRows(R,rc){if(!R||R.error||!R.season)return[];const s=R.season,b=R.baseline||{},pr=(a,n)=>n?(100*a/n).toFixed(1)+'%':'—';
+ if(!s.n)return [['Special-teams read, this season','no completed leans yet']];
+ return [['Special-teams read, this season',`${s.right} of ${s.n} leans won the special-teams plays (${pr(s.right,s.n)}) · ${stSpan(R)}: ${pr(b.right,b.n)}`],
+  ['Covers by read',`read right ${rc(s.cover_right)} (${pcW(s.cover_right)}) · read wrong ${rc(s.cover_wrong)} (${pcW(s.cover_wrong)}) · ${stSpan(R)}: ${pcW(b.cover_right)} / ${pcW(b.cover_wrong)}`]]}
+function stReadNote(R){if(!R||R.error||!R.season)return R&&R.error?'Special-teams read unavailable this build.':'';
+ const s=R.season,b=R.baseline||{},span=stSpan(R);
+ const base=b.n?b.right/b.n:.585,rate=s.n?s.right/s.n:0,z=s.n?(rate-base)/Math.sqrt(base*(1-base)/s.n):0;
+ const cov={w:s.cover_right.w+s.cover_wrong.w,l:s.cover_right.l+s.cover_wrong.l},cr=cov.w+cov.l?cov.w/(cov.w+cov.l):0;
+ let v='';
+ if(s.n<20)v='Too few completed leans this season to judge the read yet.';
+ else if(z<-1.64)v=`<b class="neg">The read itself is running below its usual rate (${(100*rate).toFixed(1)}% vs ${(100*base).toFixed(1)}%). That is the first sign the special-teams ratings may have stopped working: watch this before the win-loss record.</b>`;
+ else if(z>-1&&cr<.524)v=`The read is holding up (${(100*rate).toFixed(1)}% vs ${(100*base).toFixed(1)}% in ${span}), so this season's shortfall is coming from the rest of the games, not from the special-teams ratings.`;
+ else if(z>-1)v=`The read and the covers are both in their usual range.`;
+ else v=`The read is a little below its usual rate (${(100*rate).toFixed(1)}% vs ${(100*base).toFixed(1)}%) but within normal variation. Keep an eye on it.`;
+ return `<b>Special-teams read:</b> whether the team the model leaned to won net special-teams EPA (kickoffs, punts, returns, extra points: the plays the rating is built from, so field goals are left out). In ${span}, leans covered ${pcW(b.cover_right)} when the read was right and ${pcW(b.cover_wrong)} when it was wrong. ${v}`}
 function renderHealth(){if(!D||!$('#hlth'))return;const H=D.health||{},sd=H.season_to_date||{},rc=x=>x?`${x.w}-${x.l}${x.p?'-'+x.p:''}`:'—';
  const pctw=x=>x&&x.w+x.l?` (${(100*x.w/(x.w+x.l)).toFixed(1)}%)`:'';
  const lvT=Object.keys(LIVE).length?LS.get('nflats_pulled_'+D.season+'_'+D.week,0):0,wx=LS.get('nflats_wx_'+D.season+'_'+D.week,null);
@@ -700,11 +718,13 @@ function renderHealth(){if(!D||!$('#hlth'))return;const H=D.health||{},sd=H.seas
   ['Odds',lvT?`pulled ${esc(ago(lvT))}`:'not pulled yet: press Refresh lines'],
   ['Weather',wx&&wx.ts?`forecast loaded ${esc(ago(wx.ts))}`:'forecast not loaded'],
   ['Spread rule, this season',`${rc(sd.spread&&sd.spread.total)}${pctw(sd.spread&&sd.spread.total)} · need 52.4%`],
+  ...stReadRows(H.st_read,rc),
   ['Wind unders, this season',`${rc(sd.under&&sd.under.total)}${pctw(sd.under&&sd.under.total)}${sd.under&&sd.under.n_games_with_wind_data!=null?` · wind data for ${sd.under.n_games_with_wind_data} outdoor games`:''}`],
   ['This week\u2019s stakes',`$${wk.toFixed(0)} of $${(+S.bank).toFixed(0)} bankroll${WKSCALE<.999?' (scaled to the 10% weekly cap)':''}`],
   ['Your bet log',n?`${w}-${n-w} (${(100*w/n).toFixed(1)}%)${clv!=null?` · avg CLV ${clv>=0?'+':''}${clv.toFixed(2)} pts`:''}`:'no settled bets yet'],
   ['Stop rule',stop?'<b class="neg">Triggered: under 51% after 150+ bets. Stop betting the spread rule and track on paper.</b>':`${n} of 150 settled bets${n?`, ${(100*w/n).toFixed(1)}% (stop if under 51%)`:''}`]];
  $('#hlth').innerHTML='<tbody>'+rows.map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('')+'</tbody>';
+ if($('#hRead'))$('#hRead').innerHTML=stReadNote(H.st_read);
  const bw=(sd.spread&&sd.spread.by_week)||{};$('#hWeeks').innerHTML=Object.entries(bw).map(([k,v])=>`<span style="display:inline-block;border:1px solid var(--line);border-radius:5px;padding:3px 8px;margin:0 6px 6px 0" class="${v.w>v.l?'pos':v.w<v.l?'neg':''}">W${k} ${rc(v)}</span>`).join('')||'<span class="mut">No completed games yet.</span>'}
 async function exportLog(){const msg=$('#expMsg');try{msg.textContent='Collecting…';let preds=[];
  if(!document.getElementById('weekdata')&&!PRIVK)throw new Error('Unlock the board with your PIN first');
@@ -718,10 +738,14 @@ let SEASON_WX=null,SWX_RUN=false;
 function seasonPicks(){const H=D.health||{},G=H.season_games||[];SEASON_WX=SEASON_WX||LS.get('nflats_wxs_'+D.season,{});const P=[];
  for(const g of G){const m=g.hs-g.as;
   if(g.adj!=null&&Math.abs(g.adj)>=.5&&g.L!=null){const home=g.adj>0,res=home?m-g.L:g.L-m,o=(home?g.oh:g.oa)||-110;
-   P.push({g,kind:'spread',label:`${N(home?g.h:g.a)} ${fmtS(home?-g.L:g.L)}`,res,o,u:res>0?payout(o):res<0?-1:0,note:`lean ${leanTxt(g.adj)}`})}
+   const st=g.st==null?null:{right:(home?g.st:-g.st)>0,team:g.st>=0?g.h:g.a,v:Math.abs(g.st),fg:g.fg};
+   P.push({g,kind:'spread',label:`${N(home?g.h:g.a)} ${fmtS(home?-g.L:g.L)}`,res,o,u:res>0?payout(o):res<0?-1:0,note:`lean ${leanTxt(g.adj)}`,st})}
   if(g.lat!=null&&g.T!=null){const w=SEASON_WX[g.id];if(w!=null&&w>=10){const res=g.T-(g.hs+g.as),o=g.ou||-110;
    P.push({g,kind:'under',label:`Under ${g.T}`,res,o,u:res>0?payout(o):res<0?-1:0,note:`forecast ${w} mph`})}}}
  return P}
+function stCell(x){const s=x.st;if(!s)return'';
+ const fg=s.fg!=null&&Math.abs(s.fg)>=1?` · field goals ${esc(x.g[s.fg>=0?'h':'a'])} +${Math.abs(s.fg).toFixed(1)}`:'';
+ return `<b class="${s.right?'pos':'neg'}">Read ${s.right?'right':'wrong'}</b> <span class="mut small">${esc(s.team)} +${s.v.toFixed(1)}${fg}</span>`}
 function wlp(P){const w=P.filter(x=>x.res>0).length,l=P.filter(x=>x.res<0).length,p=P.length-w-l,u=P.reduce((s,x)=>s+x.u,0);return {w,l,p,u,n:P.length}}
 const fmtU=u=>(u>=0?'+':'−')+Math.abs(u).toFixed(1);
 const recTxt=r=>`${r.w}-${r.l}${r.p?'-'+r.p:''}`;
@@ -735,9 +759,10 @@ function renderSeason(){if(!$('#sKpi')||!D)return;const H=D.health||{},G=H.seaso
   [fmtU(all.u)+'u','total, '+(all.n?fmtU(100*all.u/all.n)+'% per pick':'')],[lv.n?recTxt(lv)+' · '+fmtU(lv.u)+'u':'—',lv.n?'live model v1.0 (since '+$('#sLive').textContent+')':'live model v1.0: first results after this week']]
   .map(([b,t])=>`<div class="kpi"><b class="num">${esc(b)}</b><span class="mut">${esc(t)}</span></div>`).join('');
  const weeks=[...new Set(G.map(g=>g.wk))].sort((a,b)=>a-b);let cum=0;const rows=weeks.map(w=>{const pw=P.filter(x=>x.g.wk===w),a=wlp(pw.filter(x=>x.kind==='spread')),b=wlp(pw.filter(x=>x.kind==='under'));
-  const live=G.some(g=>g.wk===w&&g.live),done=D.data_through&&w<=D.data_through.week;cum+=a.u+b.u;return {w,a,b,cum,live,done}});
- $('#sWeeks').innerHTML='<thead><tr><th>Week</th><th class="r">Spreads</th><th class="r">Units</th><th class="r">Wind unders</th><th class="r">Units</th><th class="r">Season units</th></tr></thead><tbody>'+
-  rows.map(r=>`<tr><td>W${r.w}${r.live?' <span class="mut small">live</span>':''}${r.done?'':' <span class="mut small">in progress</span>'}</td><td class="r">${r.a.n?recTxt(r.a):'—'}</td><td class="r ${r.a.u>0?'pos':r.a.u<0?'neg':''}">${r.a.n?fmtU(r.a.u):''}</td><td class="r">${r.b.n?recTxt(r.b):'—'}</td><td class="r ${r.b.u>0?'pos':r.b.u<0?'neg':''}">${r.b.n?fmtU(r.b.u):''}</td><td class="r"><b>${fmtU(r.cum)}</b></td></tr>`).join('')+'</tbody>';
+  const rs=pw.filter(x=>x.kind==='spread'&&x.st),rd={n:rs.length,right:rs.filter(x=>x.st.right).length};
+  const live=G.some(g=>g.wk===w&&g.live),done=D.data_through&&w<=D.data_through.week;cum+=a.u+b.u;return {w,a,b,rd,cum,live,done}});
+ $('#sWeeks').innerHTML='<thead><tr><th>Week</th><th class="r">Spreads</th><th class="r">Units</th><th class="r">Special-teams read</th><th class="r">Wind unders</th><th class="r">Units</th><th class="r">Season units</th></tr></thead><tbody>'+
+  rows.map(r=>`<tr><td>W${r.w}${r.live?' <span class="mut small">live</span>':''}${r.done?'':' <span class="mut small">in progress</span>'}</td><td class="r">${r.a.n?recTxt(r.a):'—'}</td><td class="r ${r.a.u>0?'pos':r.a.u<0?'neg':''}">${r.a.n?fmtU(r.a.u):''}</td><td class="r">${r.rd.n?r.rd.right+' of '+r.rd.n:'—'}</td><td class="r">${r.b.n?recTxt(r.b):'—'}</td><td class="r ${r.b.u>0?'pos':r.b.u<0?'neg':''}">${r.b.n?fmtU(r.b.u):''}</td><td class="r"><b>${fmtU(r.cum)}</b></td></tr>`).join('')+'</tbody>';
  // cumulative units chart (single series; table above is the accessible view)
  const W=Math.max(320,Math.min(860,$('#sChart').clientWidth||860)),Hh=W<500?190:220,pl=44,pr=16,pt=14,pb=28,xs=i=>pl+(rows.length<2?0:i*(W-pl-pr)/(rows.length-1)),vals=rows.map(r=>r.cum),lo=Math.min(0,...vals)-1,hi=Math.max(0,...vals)+1,ys=v=>pt+(hi-v)*(Hh-pt-pb)/(hi-lo);
  const step=Math.max(1,Math.ceil((hi-lo)/5)),ticks=[];for(let t=Math.ceil(lo/step)*step;t<=hi;t+=step)ticks.push(t);
@@ -756,7 +781,7 @@ function renderSeason(){if(!$('#sKpi')||!D)return;const H=D.health||{},G=H.seaso
   tip.style.display='block';const x=xs(i)*sx;tip.style.left=Math.min(box.width-150,Math.max(0,x+10))+'px';tip.style.top=Math.max(0,ys(r.cum)*sx-70)+'px'};
   el.addEventListener('mouseenter',show);el.addEventListener('click',show);el.addEventListener('mouseleave',()=>{tip.style.display='none';cross.setAttribute('visibility','hidden')})});
  const pk=[...P].sort((x,y)=>y.g.wk-x.g.wk||x.g.ko.localeCompare(y.g.ko));
- $('#sPicks').innerHTML='<thead><tr><th>Week</th><th>Game</th><th>Pick</th><th>Final</th><th class="r">Result</th></tr></thead><tbody>'+pk.map(x=>`<tr><td>W${x.g.wk}${x.g.live?' <span class="mut small">live</span>':''}</td><td>${esc(x.g.a)} @ ${esc(x.g.h)}</td><td><b>${esc(x.label)}</b> <span class="mut small">${esc(odds(x.o))} · ${esc(x.note)}</span></td><td>${esc(x.g.a)} ${x.g.as}, ${esc(x.g.h)} ${x.g.hs}</td><td class="r ${x.res>0?'pos':x.res<0?'neg':''}">${x.res>0?'Win':x.res<0?'Loss':'Push'} ${fmtU(x.u)}</td></tr>`).join('')+'</tbody>';
+ $('#sPicks').innerHTML='<thead><tr><th>Week</th><th>Game</th><th>Pick</th><th>Final</th><th>Special teams</th><th class="r">Result</th></tr></thead><tbody>'+pk.map(x=>`<tr><td>W${x.g.wk}${x.g.live?' <span class="mut small">live</span>':''}</td><td>${esc(x.g.a)} @ ${esc(x.g.h)}</td><td><b>${esc(x.label)}</b> <span class="mut small">${esc(odds(x.o))} · ${esc(x.note)}</span></td><td>${esc(x.g.a)} ${x.g.as}, ${esc(x.g.h)} ${x.g.hs}</td><td>${stCell(x)}</td><td class="r ${x.res>0?'pos':x.res<0?'neg':''}">${x.res>0?'Win':x.res<0?'Loss':'Push'} ${fmtU(x.u)}</td></tr>`).join('')+'</tbody>';
  const need=G.filter(g=>g.lat!=null&&!(g.id in SEASON_WX)).length;
  $('#sNote').textContent=need?`Loading archived forecasts for ${need} outdoor games to grade wind unders…`:`Wind unders graded with the archived forecast at kickoff for ${G.filter(g=>g.lat!=null).length} outdoor games (domes and retractable roofs excluded). Closing lines and prices from nflverse; a missing price counts as −110.`;
  if(need&&!SWX_RUN)loadSeasonWx()}

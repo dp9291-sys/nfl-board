@@ -33,6 +33,49 @@ def season_record(S):
     return out
 
 
+def st_realized(seasons):
+    """What special teams actually did in each game, home minus away, in points (net EPA).
+    st: the same plays the rating is built from (nflverse special-teams flag: kickoffs, punts, returns, extra points).
+    fg: field goals, which that flag leaves out, kept separately so a missed kick is visible."""
+    fr = []
+    for y in seasons:
+        p = os.path.join(data.DATA_DIR, f"pbp_{y}.parquet")
+        if os.path.exists(p):
+            fr.append(pd.read_parquet(p, columns=["game_id", "home_team", "posteam", "special_teams_play", "play_type", "epa"]))
+    if not fr:
+        return pd.DataFrame(columns=["st", "fg"])
+    pbp = pd.concat(fr, ignore_index=True)
+    pbp = pbp[pbp.epa.notna() & pbp.posteam.notna()]
+    v = pbp.epa.values * np.where(pbp.posteam.values == pbp.home_team.values, 1.0, -1.0)
+    gid = pbp.game_id.values
+    st = pd.Series(np.where(pbp.special_teams_play.values == 1, v, 0.0)).groupby(gid).sum()
+    fg = pd.Series(np.where(pbp.play_type.values == "field_goal", v, 0.0)).groupby(gid).sum()
+    return pd.DataFrame({"st": st, "fg": fg})
+
+
+def st_read(S, first=2016):
+    """Post-game check of the spread rule: on each 0.5+ special-teams lean, did the leaned-to team actually win the
+    special-teams plays, and did the bet cover? Separates 'right read, game went elsewhere' from 'wrong read'.
+    This season vs the same check on every earlier season since `first` (out-of-sample leans, closing lines)."""
+    d, _, _ = pickle.load(open(os.path.join(data.DATA_DIR, "v3_signals.pkl"), "rb"))
+    seasons = list(range(first, S + 1))
+    x = d.assign(adj=V.oos_adjust(d, ["st_diff"], seasons))
+    x = x[x.season.between(first, S) & x.result.notna() & x.spread_line.notna() & (x.adj.abs() >= 0.5)]
+    x = x.join(st_realized(seasons), on="game_id")
+    x = x[x.st.notna()]
+    side = np.sign(x.adj.values)
+    right = np.sign(x.st.values) == side
+    res = side * (x.result.values - x.spread_line.values)
+
+    def summ(m):
+        r = right[m]
+        return {"n": int(m.sum()), "right": int(r.sum()), "cover_right": _rec(res[m][r]), "cover_wrong": _rec(res[m][~r])}
+
+    cur = (x.season == S).values
+    return {"season": summ(cur), "baseline": summ(~cur), "baseline_seasons": [first, S - 1],
+            "basis": "0.5+ leans: did the leaned-to team win net special-teams EPA (kickoffs, punts, returns, extra points)"}
+
+
 def inj_asof(S):
     """Latest week with a published injury report (the file has no timestamps)."""
     p = os.path.join(data.DATA_DIR, f"inj_{S}.parquet")
@@ -53,6 +96,10 @@ def season_games(S, live_from):
     adj = V.oos_adjust(d, ["st_diff"], [S])
     d = d.assign(adj=adj)
     st = d[(d.season == S)].set_index("game_id")
+    try:
+        real = st_realized([S])
+    except Exception:
+        real = pd.DataFrame(columns=["st", "fg"])
     g = data.load_games()
     g = g[(g.season == S) & g.result.notna()]
     out = []
@@ -72,6 +119,8 @@ def season_games(S, live_from):
                "live": r.gameday.strftime("%Y-%m-%d") >= live_from, "ko": ko.strftime("%Y-%m-%dT%H:%M:%SZ")}
         if outdoor:
             rec["lat"], rec["lon"] = round(v["lat"], 3), round(v["lon"], 3)
+        if r.game_id in real.index:
+            rec["st"], rec["fg"] = round(float(real.at[r.game_id, "st"]), 2), round(float(real.at[r.game_id, "fg"]), 2)
         out.append(rec)
     return out
 
@@ -82,6 +131,10 @@ def enrich(path):
     from .version import FROZEN
     h = {"season_to_date": season_record(S), "injury_report_week": inj_asof(S), "season_games": season_games(S, FROZEN),
          "live_from": FROZEN}
+    try:
+        h["st_read"] = st_read(S)
+    except Exception as e:  # the tracker is explanatory; never let it drop the rest of the health facts
+        h["st_read"] = {"error": f"{e.__class__.__name__}: {e}"}
     wk["health"] = h
     json.dump(wk, open(path, "w"), separators=(",", ":"), default=lambda o: o.item() if hasattr(o, "item") else str(o))
     return h

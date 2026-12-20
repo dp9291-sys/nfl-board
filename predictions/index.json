@@ -231,6 +231,14 @@
 "hash": "73f310325fa5e645",
 "model_version": "v1.0",
 "built_at": "2026-12-19T21:38:51Z"
+},
+{
+"file": "2026-w15-20261220T145313.json",
+"season": 2026,
+"week": 15,
+"hash": "6ac20dc7e9fce656",
+"model_version": "v1.0",
+"built_at": "2026-12-20T14:53:13Z"
 }
 ]
 }
