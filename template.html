@@ -146,7 +146,7 @@ textarea{font:14px ui-monospace,monospace;width:100%;border:1px solid var(--line
 
 <section class="band"><div class="wrap">
 <h2>Model health</h2>
-<div class="grid2"><div><table class="t" id="hlth"></table><p class="note" id="hRead"></p></div>
+<div class="grid2"><div><table class="t" id="hlth"></table><p class="note" id="hEdge"></p><p class="note" id="hRead"></p></div>
 <div><h3 style="margin-top:0">This season, week by week</h3><div class="small" id="hWeeks"></div>
 <p class="note">Spread picks at the posted closing line. Full results, wind unders and every pick are in <a href="#seasonTitle">Season results</a> below.</p>
 <div class="row" style="margin-top:10px"><button id="expLog">Export prediction log</button></div>
@@ -704,12 +704,27 @@ function stReadNote(R){if(!R||R.error||!R.season)return R&&R.error?'Special-team
  else if(z>-1)v=`The read and the covers are both in their usual range.`;
  else v=`The read is a little below its usual rate (${(100*rate).toFixed(1)}% vs ${(100*base).toFixed(1)}%) but within normal variation. Keep an eye on it.`;
  return `<b>Special-teams read:</b> whether the team the model leaned to won net special-teams EPA (kickoffs, punts, returns, extra points: the plays the rating is built from, so field goals are left out). In ${span}, leans covered ${pcW(b.cover_right)} when the read was right and ${pcW(b.cover_wrong)} when it was wrong. ${v}`}
+/* Bayesian edge check (replaces 'under 51% after 150 bets'): chance the spread rule's true win rate beats break-even */
+const normSf=z=>{const t=1/(1+.3275911*Math.abs(z)/Math.SQRT2),y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-.284496736)*t+.254829592)*t*Math.exp(-z*z/2);return z>=0?(1-y)/2:(1+y)/2};
+const betaSf=(x,a,b)=>{const m=a/(a+b),sd=Math.sqrt(a*b/((a+b)**2*(a+b+1)));return normSf((x-m)/sd)};   // a,b >= ~140 here: normal approximation is within ~0.5 pt
+function edgeRows(E,bets){if(!E||E.error||E.p_beats_110==null)return [['Stop rule','edge check unavailable this build']];
+ const pc=x=>Math.round(100*x)+'%',trip=E.p_beats_110<E.stop_below;
+ const rows=[['Is the edge still there?',`<b class="${trip?'neg':''}">${pc(E.p_beats_110)}</b> chance the spread rule beats break-even at −110 (${pc(E.p_beats_105)} at −105) · ${pc(E.prior_p110)} before this season`],
+  ['Stop rule',trip?`<b class="neg">Triggered: under ${pc(E.stop_below)} chance the rule beats −110. Stop betting the spread rule and track it on paper; resume if the chance climbs back above 35%.</b>`:`stop betting the spread rule if the chance above falls under ${pc(E.stop_below)}`]];
+ const s=(bets||[]).filter(b=>b.kind!=='under'&&(b.res==='W'||b.res==='L'));
+ if(s.length>=20){const P=E.prior,L=E.last_season||{w:0,l:0,weight:0},a1=P.weight*P.mean+L.weight*L.w,b1=P.weight*(1-P.mean)+L.weight*L.l;
+  const w=s.filter(b=>b.res==='W').length,be=s.reduce((t,b)=>{const o=+b.odds||-110,pay=o>0?o/100:100/Math.abs(o);return t+1/(1+pay)},0)/s.length;
+  rows.push(['Edge check, your bets',`${pc(betaSf(be,a1+w,b1+s.length-w))} chance your spread bets beat break-even at your average price (needs ${(100*be).toFixed(1)}%), from ${s.length} settled bets`])}
+ else rows.push(['Edge check, your bets',`after 20 settled spread bets (${s.length} so far)`]);
+ return rows}
+function edgeNote(E){if(!E||E.error||!E.prior)return'';const P=E.prior,L=E.last_season||{};
+ return `<b>Edge check:</b> starts from the spread rule's long-run record at closing lines (${esc(P.hist_seasons)}: ${(100*P.mean).toFixed(1)}% over ${P.hist_bets.toLocaleString()} bets), counted as ${P.weight} bets, about three seasons' worth, because markets change and the rule was picked with hindsight. Then it adds last season (${L.w}-${L.l}) at half weight and this season (${E.season.w}-${E.season.l}) in full, all at the posted closing line. It replaces the old "under 51% after 150 bets" rule, which in simulations stopped a genuinely profitable rule about a quarter of the time and let a no-edge rule continue 40% of the time.`}
 function renderHealth(){if(!D||!$('#hlth'))return;const H=D.health||{},sd=H.season_to_date||{},rc=x=>x?`${x.w}-${x.l}${x.p?'-'+x.p:''}`:'—';
  const pctw=x=>x&&x.w+x.l?` (${(100*x.w/(x.w+x.l)).toFixed(1)}%)`:'';
  const lvT=Object.keys(LIVE).length?LS.get('nflats_pulled_'+D.season+'_'+D.week,0):0,wx=LS.get('nflats_wx_'+D.season+'_'+D.week,null);
  const settled=BETS.filter(b=>b.res==='W'||b.res==='L'),w=settled.filter(b=>b.res==='W').length,n=settled.length;
  const cl=BETS.filter(b=>b.close!==''&&b.close!=null),clv=cl.length?cl.reduce((s,b)=>s+(b.line-(+b.close)),0)/cl.length:null;
- const stop=n>=150&&w/n<.51,wk=exposure();
+ const wk=exposure();
  const rows=[['Model',`${esc(D.model_version||'v1.0')}${D.built_at?' · rebuilt '+esc(ago(Date.parse(D.built_at))):D.generated?' · built '+esc(D.generated):''}`],
   ['Results data',`through week ${D.data_through?D.data_through.week:'?'} (${D.data_through?D.data_through.games:'?'} games this season)`],
   ['Injury report',(()=>{const nv=D.injury_week==null?'nflverse: none this season':D.injury_week>=D.week?`nflverse: week ${D.injury_week} posted`:`nflverse: behind (week ${D.injury_week} only)`;
@@ -722,9 +737,10 @@ function renderHealth(){if(!D||!$('#hlth'))return;const H=D.health||{},sd=H.seas
   ['Wind unders, this season',`${rc(sd.under&&sd.under.total)}${pctw(sd.under&&sd.under.total)}${sd.under&&sd.under.n_games_with_wind_data!=null?` · wind data for ${sd.under.n_games_with_wind_data} outdoor games`:''}`],
   ['This week\u2019s stakes',`$${wk.toFixed(0)} of $${(+S.bank).toFixed(0)} bankroll${WKSCALE<.999?' (scaled to the 10% weekly cap)':''}`],
   ['Your bet log',n?`${w}-${n-w} (${(100*w/n).toFixed(1)}%)${clv!=null?` · avg CLV ${clv>=0?'+':''}${clv.toFixed(2)} pts`:''}`:'no settled bets yet'],
-  ['Stop rule',stop?'<b class="neg">Triggered: under 51% after 150+ bets. Stop betting the spread rule and track on paper.</b>':`${n} of 150 settled bets${n?`, ${(100*w/n).toFixed(1)}% (stop if under 51%)`:''}`]];
+  ...edgeRows(H.edge_check,BETS)];
  $('#hlth').innerHTML='<tbody>'+rows.map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('')+'</tbody>';
  if($('#hRead'))$('#hRead').innerHTML=stReadNote(H.st_read);
+ if($('#hEdge'))$('#hEdge').innerHTML=edgeNote(H.edge_check);
  const bw=(sd.spread&&sd.spread.by_week)||{};$('#hWeeks').innerHTML=Object.entries(bw).map(([k,v])=>`<span style="display:inline-block;border:1px solid var(--line);border-radius:5px;padding:3px 8px;margin:0 6px 6px 0" class="${v.w>v.l?'pos':v.w<v.l?'neg':''}">W${k} ${rc(v)}</span>`).join('')||'<span class="mut">No completed games yet.</span>'}
 async function exportLog(){const msg=$('#expMsg');try{msg.textContent='Collecting…';let preds=[];
  if(!document.getElementById('weekdata')&&!PRIVK)throw new Error('Unlock the board with your PIN first');

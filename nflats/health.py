@@ -80,6 +80,44 @@ def st_read(S, first=2016):
             "basis": "0.5+ leans: did the leaned-to team win net special-teams EPA (kickoffs, punts, returns, extra points)"}
 
 
+# Spread rule 2000-2012, seasons never used in development (project backtest at closing lines; those seasons are
+# not in the build's data, so the figure is fixed here): 1,675 decided bets at 51.7%.
+HOLDOUT_BETS, HOLDOUT_HIT = 1675, 0.517
+PRIOR_WEIGHT = 300      # the long record counts as ~3 seasons of evidence: markets change and the rule was picked with hindsight
+STOP_BELOW = 0.20
+
+
+def edge_check(S, first=2016, weight=PRIOR_WEIGHT):
+    """Bayesian check that replaces the old 'under 51% after 150 bets' stop rule.
+    True win rate of the spread rule ~ Beta prior centred on its long-run record (2000-12 holdout + out-of-sample
+    2016..S-2 at closing lines) with the weight of `weight` bets, updated with recent results at the posted
+    closing line (pushes dropped): last season at half weight, this season at full weight, so a slow fade across
+    two seasons still shows. Reports the chance the true rate beats break-even at -110 (52.4%) and -105 (51.2%)."""
+    from scipy.stats import beta
+    d, _, _ = pickle.load(open(os.path.join(data.DATA_DIR, "v3_signals.pkl"), "rb"))
+    seasons = list(range(first, S + 1))
+    x = d.assign(adj=V.oos_adjust(d, ["st_diff"], seasons))
+    x = x[x.season.between(first, S) & x.result.notna() & x.spread_line.notna() & (x.adj.abs() >= 0.5)]
+    res = np.sign(x.adj.values) * (x.result.values - x.spread_line.values)
+    sea = x.season.values
+    wl = lambda m: (int((res[m] > 0).sum()), int((res[m] < 0).sum()))
+    hw, hl = wl(sea <= S - 2)
+    n_hist = HOLDOUT_BETS + hw + hl
+    m0 = (HOLDOUT_BETS * HOLDOUT_HIT + hw) / n_hist
+    a0, b0 = weight * m0, weight * (1 - m0)
+    pw, pl = wl(sea == S - 1)
+    w, l = wl(sea == S)
+    a1, b1 = a0 + 0.5 * pw, b0 + 0.5 * pl          # where things stood before this season
+    a, b = a1 + w, b1 + l
+    be110, be105 = 110 / 210, 105 / 205
+    return {"prior": {"mean": round(m0, 4), "weight": weight, "hist_bets": n_hist, "hist_seasons": f"2000–12, {first}–{str(S - 2)[2:]}"},
+            "last_season": {"w": pw, "l": pl, "weight": 0.5}, "season": {"w": w, "l": l}, "post_mean": round(a / (a + b), 4),
+            "p_beats_110": round(float(beta.sf(be110, a, b)), 3), "p_beats_105": round(float(beta.sf(be105, a, b)), 3),
+            "prior_p110": round(float(beta.sf(be110, a1, b1)), 3), "stop_below": STOP_BELOW,
+            "basis": f"chance the spread rule's true win rate beats break-even; long-run record counted as {weight} bets, "
+                     "last season at half weight, this season in full, all at the posted closing line"}
+
+
 def inj_asof(S):
     """Latest week with a published injury report (the file has no timestamps)."""
     p = os.path.join(data.DATA_DIR, f"inj_{S}.parquet")
@@ -139,6 +177,10 @@ def enrich(path):
         h["st_read"] = st_read(S)
     except Exception as e:  # the tracker is explanatory; never let it drop the rest of the health facts
         h["st_read"] = {"error": f"{e.__class__.__name__}: {e}"}
+    try:
+        h["edge_check"] = edge_check(S)
+    except Exception as e:
+        h["edge_check"] = {"error": f"{e.__class__.__name__}: {e}"}
     wk["health"] = h
     json.dump(wk, open(path, "w"), separators=(",", ":"), default=lambda o: o.item() if hasattr(o, "item") else str(o))
     return h
