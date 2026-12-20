@@ -4,7 +4,8 @@
 - Code: github.com/dp9291-sys/nfl-board, folder `props/` (branch `props-board`, merged to `main`).
 - Claude artifact: "NFL Props Board", slug 225a2edb-d481-44ed-be35-4a3ab298a34d (files: index.html, data.json [plain], history_plan.json; capabilities db, user, downloads).
 - Results dashboard artifact: "NFL player props model: backtest results", slug 09b5eddc-fe6e-422a-9bdc-f35f56912056 (Data type; files markets/reliability/seasons JSON made by make_dash_data.py).
-- Pages copy: gh-pages branch, folder `props/` (index.html, data.json [ENCRYPTED with board/lock.json], history_plan.json). Claude does not push to gh-pages: push a `props-pages` branch made from origin/gh-pages and open a PR for the user to merge.
+- Pages copy: gh-pages branch, folder `props/` (index.html, data.json [ENCRYPTED with board/lock.json], history_plan.json). First deploy went through PR #9 (branch `props-pages`). Once props/ exists on gh-pages, the scheduled refresh commits ONLY props/ files there (same as the ATS board's scheduled rebuilds); until then it updates the `props-pages` branch so the open PR carries fresh data.
+- Scheduled task "NFL props board data refresh": Wed and Sat 8:35 PM Phoenix time, runs the weekly refresh below in a fresh session.
 
 ## Fresh session setup
 1. add_repo dp9291-sys/nfl-board (push), clone, `cd props && pip install -r requirements.txt --break-system-packages`.
@@ -14,7 +15,8 @@
 ## Weekly refresh (do Tue/Wed for early lines and again Sat night or Sun morning after final injury reports)
 1. `python pipeline/download.py 2018 2026 --refresh` (re-pulls the current season, schedules, players).
 2. Models refit once a season (`python pipeline/backtest_proj.py <season>` at season start). In-season, features and the league-drift correction update weekly without refitting.
-3. `python pipeline/build_board.py --days 8 --sims 10000` → board/data.json (plain), board/data.enc.json (encrypted), board/history_plan.json. Check its printout and QB notes; override a stale depth chart with `--qb NE="Drake Maye"`.
+3. Weather: Open-Meteo is blocked in the workspace. `python pipeline/upcoming_outdoor.py` lists outdoor/retractable games; if the AccuWeather connector is available, get each one's kickoff-time forecast and write wx.json as {game_id: {"temp_f", "wind_mph", "precip": 0 or 1}} (retractable roofs: skip unless the forecast is warm and dry). Then
+   `python pipeline/build_board.py --days 8 --sims 10000 [--wx wx.json]` → board/data.json (plain), board/data.enc.json (encrypted), board/history_plan.json. Check its printout and QB notes; override a stale depth chart with `--qb NE="Drake Maye"`.
 4. Test: `python tests/make_fixtures.py && node tests/test.mjs` (must print ALL PASSED).
 5. Claude artifact: publish_files slug above, mode patch, files index.html (if changed), data.json, history_plan.json; base_version from get_artifact.
 6. Pages: from origin/gh-pages make branch props-pages, copy board/index.html → props/index.html, board/data.enc.json → props/data.json, board/history_plan.json → props/history_plan.json, push, open PR to gh-pages, send the user the link.

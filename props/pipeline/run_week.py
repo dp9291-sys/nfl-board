@@ -118,7 +118,7 @@ def kelly(p, dec, frac=0.25, cap=0.015):
     return float(np.clip(f * frac, 0, cap))
 
 
-def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None):
+def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_override=None):
     """Rebuild data, features and simulations for games kicking off in the next `days` days.
     Returns dict(upcoming, season, sims_by_game, pdf, tdf, kick, feat, notes, now)."""
     qb_override = qb_override or {}
@@ -139,6 +139,9 @@ def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None):
     for g in upcoming.itertuples(index=False):
         sp, tot = ml.get((g.home_team, g.away_team), (g.spread_line, g.total_line))
         wx = forecast(g.home_team, g.kick_utc.to_pydatetime())
+        if wx_override and g.game_id in wx_override and pd.isna(wx.get("temp_f", np.nan)):
+            o = wx_override[g.game_id]   # e.g. AccuWeather forecast gathered by the refresh session
+            wx = dict(temp_f=float(o["temp_f"]), wind_mph=float(o["wind_mph"]), precip=float(o.get("precip", 0)), indoor=float(o.get("indoor", 0)))
         if g.roof in ("dome", "closed"):
             wx = dict(temp_f=70.0, wind_mph=0.0, precip=0.0, indoor=1.0)
         wx_used[g.game_id] = dict(wx, spread=float(sp), total=float(tot))
