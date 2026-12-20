@@ -40,4 +40,41 @@ for i, g in enumerate(d["games"]):
     odds[eid] = {"id": eid, "commence_time": g["kickoff"], "home_team": NAMES[g["home"]], "away_team": NAMES[g["away"]], "bookmakers": bks}
 json.dump(evs, open(f'{T}/events.json', 'w')); json.dump(odds, open(f'{T}/odds.json', 'w'))
 json.dump({"v": 1, "games": [["2025_01_DAL_PHI", 2025, 1, "PHI", "DAL", "2025-09-05T00:20:00Z"], ["2025_01_KC_LAC", 2025, 1, "LAC", "KC", "2025-09-06T00:00:00Z"], ["2024_01_BAL_KC", 2024, 1, "KC", "BAL", "2024-09-06T00:20:00Z"]]}, open(f'{T}/history_plan.json', 'w'))
-print("fixtures ok", len(evs))
+# ESPN injury list: one key skill player Out (team with two games on the board) and one starting QB Out
+import datetime as _dt
+ESPN_AB = {"LA": "LAR", "WAS": "WSH"}
+def _ts(iso, hours):
+    return (_dt.datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ") + _dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%MZ")
+games = sorted(d["games"], key=lambda g: g["kickoff"])
+first = {}
+for g in games:
+    for t in (g["home"], g["away"]):
+        first.setdefault(t, g["id"])
+exp, ents, used = {}, [], set()
+for g in games:
+    for t in (g["home"], g["away"]):
+        later = [x for x in games if t in (x["home"], x["away"]) and x["kickoff"] > g["kickoff"]]
+        if first[t] != g["id"] or not later or exp.get("out_id"):
+            continue
+        base = {p["id"]: p for p in g["players"]}
+        for oid, sc in sorted(g.get("scn", {}).items(), key=lambda kv: -kv[1]["u"]):
+            if sc["team"] != t or oid not in base:
+                continue
+            mate = next(((q, m) for q in sc["p"] if q["id"] in base for m in q["mk"] if m in base[q["id"]]["mk"]), None)
+            if mate:
+                q, m = mate
+                exp.update(gid=g["id"], later=later[0]["id"], team=t, out_id=oid, out_name=sc["name"], mate_id=q["id"], market=m, md=q["mk"][m]["md"])
+                ents.append((t, sc["name"], sc["pos"], _ts(g["kickoff"], -30)))
+                used.add(t)
+                break
+for g in games:
+    t = g["home"]
+    if exp.get("qb_team") or first[t] != g["id"] or {g["home"], g["away"]} & used or not g.get("qb", {}).get(t):
+        continue
+    qb = next(p for p in g["players"] if p["id"] == g["qb"][t])
+    exp.update(qb_gid=g["id"], qb_team=t, qb_id=qb["id"])
+    ents.append((t, qb["name"], "QB", _ts(g["kickoff"], -20)))
+espn = {"timestamp": "2026-12-20T15:00:00Z", "injuries": [{"displayName": t, "injuries": [{"status": "Out", "date": dt, "shortComment": "test",
+        "athlete": {"displayName": n, "position": {"abbreviation": pos}, "team": {"abbreviation": ESPN_AB.get(t, t)}}}]} for t, n, pos, dt in ents]}
+json.dump(espn, open(f'{T}/espn_inj.json', 'w')); json.dump(exp, open(f'{T}/inj_expect.json', 'w'))
+print("fixtures ok", len(evs), "injury test:", exp)

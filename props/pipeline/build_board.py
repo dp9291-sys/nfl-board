@@ -26,17 +26,98 @@ GROUP = {"pass_yds": "yards", "rush_yds": "yards", "rec_yds": "yards", "receptio
          "pass_cmp": "count", "rush_att": "count", "pass_tds": "td", "pass_int": "td", "anytime_td": "td", "kick_pts": "count"}
 
 
-def survival(x: np.ndarray, tail=0.0015):
+def survival(x: np.ndarray, tail=0.0015, head=0.9995):
     """P(X >= k) in basis points for k = lo, lo+1, ...; below lo it is ~1, past the end it is ~0."""
     x = np.round(x).astype(int)
     lo, hi = int(x.min()), int(x.max())
     cnt = np.bincount(x - lo, minlength=hi - lo + 2)
     s = 1.0 - np.concatenate([[0.0], np.cumsum(cnt)[:-1]]) / len(x)
-    i0 = max(0, int(np.argmax(s < 0.9995)) - 1)
+    i0 = max(0, int(np.argmax(s < head)) - 1)
     above = np.nonzero(s > tail)[0]
     i1 = int(above[-1]) + 2 if len(above) else len(s)
     s = s[i0:min(i1, len(s))]
     return lo + i0, [int(round(v * 10000)) for v in s]
+
+
+def player_markets(sims_p: dict, position: str, tail=0.0015, head=0.9995) -> dict:
+    """Board markets for one player from his simulated stats (same filters as the main board)."""
+    mk = {}
+    for m in REPORT_MARKETS.get(position, []):
+        x = sims_p.get(MARKETS[m][1])
+        if x is None:
+            continue
+        if m != "anytime_td" and x.mean() < (0.6 if m in ("rush_yds", "rush_att") else 1.0):
+            continue
+        if m == "anytime_td" and np.mean(x >= 1) < 0.03:
+            continue
+        lo, sv = survival(x, tail, head)
+        mk[m] = {"m": round(float(x.mean()), 2), "md": float(np.median(x)), "q": [float(np.quantile(x, .1)), float(np.quantile(x, .9))], "lo": lo, "s": sv}
+    return mk
+
+
+SKILL = ("RB", "FB", "WR", "TE")
+_MIN_MOVE = {"yds": 2.0, "count": 0.25, "td": 0.02}
+_NEW_MIN = {"rush_yds": 15, "rec_yds": 15, "receptions": 1.5, "rush_att": 3, "anytime_td": 0.15}
+
+
+def _moved(m, new, old):
+    """A real change, not simulation noise: at least 5% and a market-sized absolute amount."""
+    kind = "yds" if m.endswith("_yds") or m == "kick_pts" else "td" if m in ("anytime_td", "pass_tds", "pass_int") else "count"
+    d = abs(new - old)
+    return d >= _MIN_MOVE[kind] and d >= 0.05 * max(abs(old), 1e-9)
+
+
+def injury_scenarios(R, g, base_players, sims, listed):
+    """'Player X out' versions of a game, for the board's Refresh injuries button.
+    For each skill player whose absence matters (top usage on his team, or on this week's injury report), his targets,
+    carries and TD weight are shared out among his skill-position teammates in proportion to their own shares, and the
+    game is simulated again. Only teammates whose projections change are stored; the page swaps them in when a live
+    report lists the player Out or Doubtful."""
+    from run_week import simulate_game
+    import zlib
+    gid = g.game_id
+    pl = R["pdf"][R["pdf"].game_id == gid].copy()
+    kick = R["kick"][R["kick"].game_id == gid]
+    tr = R["tdf"][R["tdf"].game_id == gid]
+    base = {p["id"]: p for p in base_players}
+    pl["u"] = pl.m_tgt.fillna(0).clip(lower=0) + pl.m_carry.fillna(0).clip(lower=0)
+    out = {}
+    for team, t in pl.groupby("team"):
+        t = t[t.position.isin(SKILL)]
+        top = t[(t.m_tgt >= 0.10) | (t.m_carry >= 0.20)].sort_values("u", ascending=False).head(4)
+        inj = t[t.player_id.isin(listed)].sort_values("u", ascending=False)
+        cand = pd.concat([top, inj]).drop_duplicates("player_id")
+        cand = cand[cand.u >= 0.05].head(6)
+        for o in cand.itertuples(index=False):
+            x = pl[pl.player_id != o.player_id].copy()
+            mate = (x.team == team) & x.position.isin(SKILL)
+            for col, cap in (("m_tgt", 0.6), ("m_carry", 0.95), ("m_rectd", None), ("m_rushtd", None)):
+                v = getattr(o, col)
+                v = 0.0 if pd.isna(v) else max(0.0, float(v))
+                w = x.loc[mate, col].fillna(0).clip(lower=0)
+                if v <= 0 or w.sum() <= 0:
+                    continue
+                nv = w + v * w / w.sum()
+                x.loc[mate, col] = nv.clip(upper=cap) if cap else nv
+            sim = simulate_game(tr, x, kick, R["disp"], R["tables"], n_sims=sims, seed=zlib.crc32(gid.encode()))
+            changed = []
+            meta = x[x.team == team]
+            for r in meta.itertuples(index=False):
+                if r.position == "QB" and r.is_starter_qb != 1:
+                    continue
+                mk = player_markets(sim.get(r.player_id, {}), r.position, tail=0.01, head=0.99)
+                b = base.get(r.player_id)
+                if not mk:
+                    continue
+                bm = b["mk"] if b else {}
+                # only markets that really moved (the page lays these over the base projections), plus new markets with real volume
+                mk = {m: v for m, v in mk.items() if (_moved(m, v["m"], bm[m]["m"]) if m in bm else v["m"] >= _NEW_MIN.get(m, 9e9))}
+                if mk:
+                    changed.append({"id": r.player_id, "name": r.player_display_name, "team": team,
+                                    "pos": "RB" if r.position == "FB" else r.position, "mk": mk})
+            out[o.player_id] = {"name": o.player_display_name, "team": team, "pos": "RB" if o.position == "FB" else o.position,
+                                "u": round(float(o.u), 3), "p": changed}
+    return out
 
 
 def platt():
@@ -85,14 +166,17 @@ def main():
     ap.add_argument("--sims", type=int, default=10000)
     ap.add_argument("--now", default=None)
     ap.add_argument("--qb", nargs="*", default=[])
+    ap.add_argument("--scn-sims", type=int, default=4000, help="simulations per 'player out' scenario (0 = none)")
+    ap.add_argument("--out", nargs="*", default=[], help='players to treat as OUT (late scratches, inactives): "Ollie Gordon II" or "MIA=Ollie Gordon II"')
     ap.add_argument("--wx", default=None, help='JSON file {game_id: {"temp_f":..,"wind_mph":..,"precip":0/1}} used when Open-Meteo is unreachable')
     a = ap.parse_args()
     wx = json.load(open(a.wx)) if a.wx else None
-    R = simulate_upcoming(a.days, a.sims, a.now, dict(x.split("=", 1) for x in a.qb), wx)
+    R = simulate_upcoming(a.days, a.sims, a.now, dict(x.split("=", 1) for x in a.qb), wx, a.out)
     if R is None:
         raise SystemExit("no upcoming games in window")
     up, sims, pdf, kick, fut = R["upcoming"], R["sims_by_game"], R["pdf"], R["kick"], R["fut"]
-    status = fut.set_index("player_id").report_status.to_dict() if "report_status" in fut else {}
+    # keyed by game: a player has a row per upcoming game, and next week's (no report yet) must not overwrite this week's
+    status = {(g, p): s for g, p, s in zip(fut.game_id, fut.player_id, fut.report_status)} if "report_status" in fut else {}
     games = []
     all_pids = set()
     for g in up.sort_values("kick_utc").itertuples(index=False):
@@ -105,31 +189,26 @@ def main():
             if r.position == "QB" and r.is_starter_qb != 1:
                 continue
             pos = "RB" if r.position == "FB" else r.position
-            mk = {}
-            for m in REPORT_MARKETS.get(r.position, []):
-                col = MARKETS[m][1]
-                x = st.get(r.player_id, {}).get(col)
-                if x is None:
-                    continue
-                if m != "anytime_td" and x.mean() < (0.6 if m in ("rush_yds", "rush_att") else 1.0):
-                    continue
-                if m == "anytime_td" and np.mean(x >= 1) < 0.03:
-                    continue
-                lo, s = survival(x)
-                mk[m] = {"m": round(float(x.mean()), 2), "md": float(np.median(x)), "q": [float(np.quantile(x, .1)), float(np.quantile(x, .9))], "lo": lo, "s": s}
+            mk = player_markets(st.get(r.player_id, {}), r.position)
             if not mk:
                 continue
             all_pids.add(r.player_id)
             players.append({"id": r.player_id, "name": r.player_display_name, "team": r.team, "pos": pos,
-                            "st": status.get(r.player_id) if isinstance(status.get(r.player_id), str) else "", "mk": mk})
+                            "st": status.get((g.game_id, r.player_id)) if isinstance(status.get((g.game_id, r.player_id)), str) else "", "mk": mk})
         w = R["wx"][g.game_id]
+        fg = R["fut"][R["fut"].game_id == g.game_id]
+        listed = set(fg[fg.report_status.notna() | fg.practice_status.notna()].player_id) if "practice_status" in fg else set()
+        scn = injury_scenarios(R, g, players, a.scn_sims, listed) if a.scn_sims > 0 else {}
+        for sc in scn.values():
+            all_pids.update(p["id"] for p in sc["p"])
         games.append({"id": g.game_id, "week": int(g.week), "home": g.home_team, "away": g.away_team,
                       "kickoff": pd.Timestamp(g.kick_utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "spread": w["spread"], "total": w["total"],
                       "wx": {k: (None if (v is None or (isinstance(v, float) and np.isnan(v))) else round(float(v), 1)) for k, v in w.items() if k in ("temp_f", "wind_mph", "precip", "indoor")},
-                      "players": players})
+                      "players": players, "scn": scn,
+                      "qb": {t: next((p["id"] for p in players if p["team"] == t and p["pos"] == "QB"), None) for t in (g.home_team, g.away_team)}})
     alts = alt_names(all_pids)
     for g in games:
-        for p in g["players"]:
+        for p in g["players"] + [q for sc in g["scn"].values() for q in sc["p"]]:
             p["alt"] = alts.get(p["id"], [norm_name(p["name"])])
     bt = json.load(open(OUT / "dash" / "markets.json"))["rows"] if (OUT / "dash" / "markets.json").exists() else []
     pg = pd.read_parquet(ROOT / "data" / "processed" / "games.parquet")

@@ -85,8 +85,10 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
  <label>Odds API key (saved in this browser only)<input type="password" id="okey" autocomplete="off" spellcheck="false" style="width:270px"></label>
  <label>Markets<select id="mkSet"><option value="all">All 11 (about 11 credits a game)</option><option value="core">Core 5 (about 5 a game)</option></select></label>
  <button class="pri" id="oRefresh">Refresh lines</button>
+ <button id="iRefresh">Refresh injuries</button>
 </div>
 <p class="note" id="ostat">Enter your key and press Refresh lines. It pulls every US book's props for games that haven't started.</p>
+<p class="note" id="istat">Injuries: official report as of the build. Press Refresh injuries for ESPN's live list (Sleeper if ESPN can't be reached).</p>
 <details id="mybooks" style="margin-top:6px"><summary class="small"><b>My sportsbooks</b> <span id="mbN" class="mut"></span></summary>
  <div class="chips" id="mbList"></div>
  <p class="note">Bets are priced only at the books you check. Every book still counts toward the market's fair price.</p></details>
@@ -95,6 +97,8 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
  <div class="row"><a id="evFeed" class="btnlink" href="#" target="_blank" rel="noopener">1. Open event list ↗</a>
   <label class="btnlink">Load saved .json files<input type="file" id="ofile" accept=".json,application/json" multiple style="display:none"></label></div>
  <div class="chips" id="gameFeeds"></div>
+ <div class="row" style="margin-top:10px"><a class="btnlink" href="https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries" target="_blank" rel="noopener">Injuries: open ESPN's list ↗</a><span class="small mut">a large file (about 3 MB): copy everything and paste it below. Easier: on the GitHub Pages copy, Refresh injuries is one tap.</span></div>
+ <label style="margin-top:6px">Paste injuries here<textarea id="ipaste" rows="2" placeholder='{"timestamp":"…","injuries":[…]}'></textarea></label>
  <label style="margin-top:10px">Paste a feed here<textarea id="opaste" rows="2" placeholder='[{"id":"…","home_team":"Kansas City Chiefs", …}] or {"id":"…","bookmakers":[…]}'></textarea></label>
 </details>
 </div></section>
@@ -298,7 +302,7 @@ function renderBooks(){const seen={...BOOKS};for(const L of Object.values(LIVE))
 /* ---------- pricing every quote ---------- */
 function allPriced(){const out=[];const mine=myBooks();
  for(const g of D.games){const L=LIVE[g.id];if(!L)continue;const started=Date.parse(g.kickoff)<=Date.now();
-  for(const p of g.players)for(const mk of Object.keys(p.mk)){const qs=L.q[p.id]?.[mk];if(!qs)continue;
+  for(const p of g.players)for(const mk of Object.keys(p.mk)){if(p.hold)continue;const qs=L.q[p.id]?.[mk];if(!qs)continue;
    const best={};for(const q of qs){if(!mine.has(q.book))continue;const r=price(p,mk,q.line,q.over,q.under,qs);if(!r)continue;
     for(const side of['over','under']){const ev=side==='over'?r.evO:r.evU;if(ev==null)continue;const k=side+'|'+q.line;
      if(!best[k]||ev>best[k].ev)best[k]={g,p,mk,side,line:q.line,book:q.book,title:q.title,am:side==='over'?q.over:q.under,ev,pw:side==='over'?r.po:r.pu,pl:side==='over'?r.pu:r.po,push:r.push,mf:r.mf==null?null:(side==='over'?r.mf:1-r.mf),pm:side==='over'?r.pm:1-r.pm,started}}}
@@ -331,7 +335,7 @@ function gameHTML(g){const L=LIVE[g.id];const started=Date.parse(g.kickoff)<=Dat
  const isOpen=open.has(g.id);
  return `<details class="g" data-id="${esc(g.id)}" ${isOpen?'open':''}><summary><span class="c-time small mut">${esc(kickTxt(g.kickoff))}${started?' · started':''}</span>
  <span class="mt">${esc(g.away)} @ ${esc(g.home)}<small>${esc(sp)} · total ${esc(g.total)}</small></span>
- <span class="ln c-ln">${L?`lines ${esc(ago(L.ts))}`:'no lines yet'}<small>${g.players.length} players</small></span>
+ <span class="ln c-ln">${L?`lines ${esc(ago(L.ts))}`:'no lines yet'}<small>${g.players.length} players${g.inj&&g.inj.changes.length?` · ${g.inj.changes.length} injury update${g.inj.changes.length>1?'s':''}`:''}</small></span>
  <span class="ln c-wx">${esc(wx)}</span>
  <span class="tag ${nb?'a':'pass'}">${nb?nb+' BET'+(nb>1?'S':''):started?'STARTED':'—'}</span></summary>${isOpen?panelHTML(g):''}</details>`}
 function panelHTML(g){const L=LIVE[g.id];const mine=myBooks();const rows=[];
@@ -348,7 +352,7 @@ function panelHTML(g){const L=LIVE[g.id];const mine=myBooks();const rows=[];
   <td class="r">${r?pct(r.po):'—'}<small>${r&&r.mf!=null?'mkt '+pct(r.mf*(1-r.push)):''}</small></td>
   <td class="r ${evb>0?'pos':'neg'}">${evb!=null&&evb>-9?evf(evb):'—'}<small>${side?(side==='over'?(mk==='anytime_td'?'Yes':'Over'):(mk==='anytime_td'?'No':'Under')):''}</small></td>
   <td>${tg?`<span class="tag ${tg}">${tg==='a'?'A':tg==='b'?'B':tg==='watch'?'WATCH':'PASS'}</span>`:''}</td></tr>`)}
- return `<div class="panel"><div class="row" style="margin:0 0 8px"><button data-rg="${esc(g.id)}">Refresh this game's lines</button><span class="small mut">Model median with its 10th–90th percentile range; best Over and Under prices at your books at the consensus line.</span></div>
+ return `<div class="panel">${injNote(g)}<div class="row" style="margin:0 0 8px"><button data-rg="${esc(g.id)}">Refresh this game's lines</button><span class="small mut">Model median with its 10th–90th percentile range; best Over and Under prices at your books at the consensus line.</span></div>
  <div class="scroll"><table class="t stack"><thead><tr><th>Player</th><th>Market</th><th class="r">Model</th><th class="r">Line</th><th class="r">Best over</th><th class="r">Best under</th><th class="r">Over chance</th><th class="r">Best EV</th><th>Call</th></tr></thead><tbody>${rows.join('')||'<tr><td colspan="9" class="mut">No players match the filters.</td></tr>'}</tbody></table></div></div>`}
 
 /* ---------- price a line ---------- */
@@ -503,10 +507,68 @@ function unlock(P){return new Promise(res=>{const scr=$('#lockScr');const show=(
   try{const bits=await deriveBits(pin,P.lock);const d=await openWith(bits,P);if($('#lockRem').checked)LS.set('nflats_lockkey',b64e(bits));scr.style.display='none';$('#lockPin').value='';res(d)}
   catch(err){$('#lockMsg').textContent='Wrong PIN. Try again.';$('#lockPin').select()}finally{$('#lockBtn').disabled=false}});
  const saved=LS.get('nflats_lockkey',null);if(saved)openWith(b64d(saved),P).then(res).catch(()=>{try{localStorage.removeItem('nflats_lockkey')}catch(e){}show()});else show()})}
+/* ---------- live injuries ----------
+   Same sources as the ATS board: ESPN's league injury feed, Sleeper's player feed if ESPN can't be reached (cached 30 min).
+   The build simulates each game again with each key skill player out (g.scn: his targets, carries and TD share go to his
+   teammates). When the live list has a player Out or Doubtful, his props come off the board and his teammates switch to that
+   scenario. Starting QB out: that team's bets are held back (no backup-QB scenario). Questionable stays in, with the tag. */
+const ESPN_INJ='https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries',SLEEPER_P='https://api.sleeper.app/v1/players/nfl';
+const INJ_TEAM={WSH:'WAS',LAR:'LA',JAC:'JAX',OAK:'LV',SD:'LAC',STL:'LA'};
+const INJ_ST={Out:'Out',Doubtful:'Doubtful',Questionable:'Questionable','Injured Reserve':'Out',IR:'Out','Physically Unable to Perform':'Out',PUP:'Out',Suspension:'Out',Sus:'Out'};
+let INJ=null,INJBUSY=false;
+function injTeams(){return new Set(D.games.flatMap(g=>[g.home,g.away]))}
+function injFromEspn(j){if(!j||!Array.isArray(j.injuries))throw new Error('not an ESPN injury list');const teams=injTeams(),out={};
+ for(const T of j.injuries)for(const x of T.injuries||[]){const a=x.athlete||{},ab=(a.team&&a.team.abbreviation)||T.abbreviation||'',team=INJ_TEAM[ab]||ab,st=INJ_ST[x.status];
+  if(!st||!teams.has(team))continue;(out[team]=out[team]||[]).push({name:a.displayName||'',status:st,date:Date.parse(x.date)||null,note:x.shortComment||''})}
+ return{src:'ESPN',ts:Date.parse(j.timestamp)||Date.now(),teams:out}}
+function injFromSleeper(j){const teams=injTeams(),out={};
+ for(const p of Object.values(j||{})){const team=INJ_TEAM[p.team]||p.team,st=INJ_ST[p.injury_status];if(!st||!teams.has(team))continue;
+  (out[team]=out[team]||[]).push({name:p.full_name||((p.first_name||'')+' '+(p.last_name||'')),status:st,note:p.injury_body_part||''})}
+ return{src:'Sleeper',ts:Date.now(),teams:out}}
+function injSave(res){res.fetched=Date.now();res.season=D.season;res.weeks=D.weeks;INJ=res;LS.set('nflprops_inj',res);applyInjuries();render();injStatus()}
+async function refreshInjuries(force){if(INJBUSY||!D)return;const c=LS.get('nflprops_inj',null);
+ if(!force&&c&&c.season===D.season&&String(c.weeks)===String(D.weeks)&&Date.now()-c.fetched<30*60000){INJ=c;applyInjuries();render();injStatus();return}
+ INJBUSY=true;$('#istat').textContent='Injuries: checking ESPN…';const errs=[];let res=null;
+ try{const r=await fetch(ESPN_INJ,{cache:'no-store'});if(!r.ok)throw new Error('ESPN '+r.status);res=injFromEspn(await r.json())}catch(e){errs.push(e.message||String(e))}
+ if(!res)try{const r=await fetch(SLEEPER_P,{cache:'no-store'});if(!r.ok)throw new Error('Sleeper '+r.status);res=injFromSleeper(await r.json())}catch(e){errs.push(e.message||String(e))}
+ INJBUSY=false;
+ if(res)injSave(res);
+ else{if(c&&c.season===D.season&&String(c.weeks)===String(D.weeks)){INJ=c;applyInjuries();render()}
+  $('#istat').textContent=`Injuries: couldn't reach ESPN or Sleeper${IN_CLAUDE?' (Claude blocks outside requests: use the GitHub Pages copy, or paste ESPN\'s list under "If Refresh lines fails")':''}. `+(INJ?`Showing the list from ${ago(INJ.fetched)}.`:'Using the official report from the build.')}}
+function injMatch(p,live){const keys=new Set([norm(p.name)].concat(p.alt||[]));return live.find(e=>keys.has(norm(e.name)))}
+function applyInjuries(){if(!D)return;
+ for(const g of D.games){const base=g._base||g.players;g._base=base;let pl=base.map(p=>({...p}));g.inj={changes:[],scn:[],qbOut:[],multi:[]};
+  if(INJ)for(const team of[g.home,g.away]){
+   // a designation belongs to the team's next game: for a later game on the board, only entries dated after the earlier game's kickoff count
+   const prev=D.games.filter(x=>(x.home===team||x.away===team)&&Date.parse(x.kickoff)<Date.parse(g.kickoff)).map(x=>Date.parse(x.kickoff));
+   const since=prev.length?Math.max(...prev):null;
+   const live=(INJ.teams[team]||[]).filter(e=>since==null||(e.date&&e.date>since));const outs=[];
+   for(const p of pl){if(p.team!==team)continue;const e=injMatch(p,live),was=p.st||'',now=e?e.status:'';p.st=now;
+    if(now==='Out'||now==='Doubtful')outs.push(p.id);if(now!==was)g.inj.changes.push({name:p.name,team,was,now})}
+   if(!outs.length)continue;
+   if(g.qb&&outs.includes(g.qb[team])){g.inj.qbOut.push(team);for(const p of pl)if(p.team===team)p.hold='QB out'}
+   const sc=outs.filter(id=>g.scn&&g.scn[id]).sort((a,b)=>g.scn[b].u-g.scn[a].u);
+   if(sc.length){const c=g.scn[sc[0]];g.inj.scn.push(c.name);if(sc.length>1)g.inj.multi.push(team);
+    for(const q of c.p){if(outs.includes(q.id))continue;const i=pl.findIndex(p=>p.id===q.id);
+     if(i>=0)pl[i]={...pl[i],mk:{...pl[i].mk,...q.mk},adj:c.name};else pl.push({...q,st:'',adj:c.name,hold:pl.find(p=>p.team===team&&p.hold)?.hold})}}
+   pl=pl.filter(p=>!outs.includes(p.id))}
+  g.players=pl}}
+function injNote(g){const I=g.inj;if(!I||(!I.changes.length&&!I.qbOut.length))return'';const li=[];
+ for(const c of I.changes)li.push(`${esc(c.name)} (${esc(c.team)}): ${esc(c.was||'not listed')} → <b>${esc(c.now||'not listed')}</b>`);
+ if(I.scn.length)li.push(`Teammates re-projected without ${I.scn.map(esc).join(' and ')}${I.multi.length?'; more than one player out on '+I.multi.map(esc).join(', ')+', only the biggest absence is modelled':''}.`);
+ for(const t of I.qbOut)li.push(`<b>${esc(t)} starting QB out</b>: this board's ${esc(t)} projections assume him, so ${esc(t)} bets are held back.`);
+ return `<div class="note" style="margin:0 0 8px">Injury updates since the build (${esc(INJ.src)}, ${esc(ago(INJ.fetched))}):<br>${li.join('<br>')}</div>`}
+function injStatus(){if(!INJ)return;const n=D.games.reduce((s,g)=>s+(g.inj?g.inj.changes.length:0),0),sc=D.games.reduce((s,g)=>s+(g.inj?g.inj.scn.length:0),0),qb=D.games.flatMap(g=>g.inj?g.inj.qbOut:[]);
+ $('#istat').textContent=`Injuries: ${INJ.src} as of ${new Date(INJ.ts||INJ.fetched).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})} (checked ${ago(INJ.fetched)}). `+(n?`${n} status change${n>1?'s':''} since the build`+(sc?`; ${sc} team${sc>1?'s':''} re-projected for players ruled out`:'')+(qb.length?`; starting QB out for ${qb.join(', ')} (bets held back)`:'')+'. Open a game for details.':'No changes since the build.')+' Late scratches not yet on ESPN are not covered.'}
+$('#iRefresh').addEventListener('click',()=>refreshInjuries(true));
+$('#ipaste').addEventListener('paste',()=>setTimeout(()=>injPaste($('#ipaste').value),0));
+$('#ipaste').addEventListener('change',()=>injPaste($('#ipaste').value));
+function injPaste(v){v=(v||'').trim();if(!v||!D)return;try{injSave(injFromEspn(JSON.parse(v)));$('#ipaste').value=''}catch(e){$('#istat').textContent="Injuries: that paste isn't ESPN's injury list ("+(e.message||e)+').'}}
+window.__inj=()=>D&&D.games.map(g=>({id:g.id,ids:g.players.map(p=>p.id),mk:Object.fromEntries(g.players.map(p=>[p.id,p.mk])),hold:g.players.filter(p=>p.hold).map(p=>p.id),inj:g.inj}));
 async function boot(){let j;try{j=await (await fetch('data.json',{cache:'no-cache'})).json()}catch(e){console.error('data load',e);$('#title').textContent='Could not load this week\'s data file.';return}
  D=j.enc?await unlock(j):j;
  ODDS2MK=Object.fromEntries(Object.entries(D.markets).map(([k,v])=>[v,k]));
- for(const g of D.games){const ix={};for(const p of g.players)for(const n of(p.alt||[norm(p.name)]).concat([norm(p.name)]))ix[n]=p;INDEX[g.id]=ix}
+ for(const g of D.games){g._base=g.players;const ix={};for(const p of g.players.concat(Object.values(g.scn||{}).flatMap(c=>c.p)))for(const n of(p.alt||[norm(p.name)]).concat([norm(p.name)]))if(!ix[n])ix[n]=p;INDEX[g.id]=ix}
  S=Object.assign({trust:D.trust_default,bank:1000,kf:.25,fMk:'',fQ:''},LS.get('nflprops_set',{}));
  if(D.blend&&S.v!==2){S.v=2;S.trust=1}
  $('#trust').value=S.trust;$('#bank').value=S.bank;$('#kf').value=S.kf;
@@ -521,7 +583,7 @@ async function boot(){let j;try{j=await (await fetch('data.json',{cache:'no-cach
  const cr=LS.get('nflprops_credits',null);if(cr)$('#ostat').textContent+=` ${Number(cr.rem).toLocaleString()} credits left as of ${ago(cr.ts)}.`;
  if(Object.keys(LIVE).length){const ts=Math.max(...Object.values(LIVE).map(x=>x.ts));$('#ostat').textContent=`Showing your last pull (${ago(ts)}). Press Refresh lines for fresh prices.`}
  $('#cPlist').innerHTML=allPlayers().map(x=>`<option value="${esc(x.p.name)} (${esc(x.p.team)})">`).join('');
- BETS=LS.get('nflprops_bets',[]);renderFeeds();renderBT();render();hEstimate();
+ BETS=LS.get('nflprops_bets',[]);renderFeeds();renderBT();render();hEstimate();refreshInjuries(false);
  $('#store').textContent=IN_CLAUDE?'Saved in this browser until your account storage connects.':'Saved on this device; use Download backup to move it.';
  accountSync()}
 async function accountSync(){try{if(!window.claude?.use)return;const db=await claude.use('db'),user=await claude.use('user');if(!db||!user)return;const uid=await user.id();if(!uid)return;
