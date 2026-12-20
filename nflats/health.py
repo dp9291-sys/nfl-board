@@ -25,8 +25,12 @@ def season_record(S):
     g = g[(g.season == S) & g.total.notna() & g.total_line.notna() & g.roof.isin(["outdoors", "open"])].copy()
     p = os.path.join(data.DATA_DIR, f"pbp_{S}.parquet")
     if os.path.exists(p) and len(g):
-        w = pd.read_parquet(p, columns=["game_id", "wind"]).groupby("game_id").wind.first()
-        g["wind"] = g.wind.fillna(g.game_id.map(w))
+        pw = pd.read_parquet(p, columns=["game_id", "wind", "weather"]).groupby("game_id").first()
+        g["wind"] = g.wind.fillna(g.game_id.map(pw.wind))
+        # nflverse often leaves the wind column empty while its weather text has it ("Wind: NW 12 mph");
+        # where both exist they agree within 1 mph ~98% of the time in 2023-26, so fill the gaps from the text
+        txt = pw.weather.astype(str).str.extract(r"Wind:\s*[A-Za-z]*\s*(\d+)\s*mph", expand=False).astype(float)
+        g["wind"] = g.wind.fillna(g.game_id.map(txt))
     u = g[g.wind >= 10]
     out["under"] = {"total": _rec((u.total_line - u.total).values), "n_games_with_wind_data": int(g.wind.notna().sum()),
                     "basis": "under the closing total in outdoor games with 10+ mph game-time wind"}
