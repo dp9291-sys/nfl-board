@@ -29,7 +29,11 @@
 4. Put the tested numbers into the board: in build_board.py set `trust_default` to the model's weight from the info test (`w_model/(w_model+w_market)` in edge_report.json, 0 if the model weight isn't significant), set `tiers` from the confirmed rules, replace `calib` with the blend fits if better, and add the edge results to the dashboard. Rebuild and redeploy.
    Odds API cost: historical event odds = 10 credits × markets × regions; tier A ≈ 50 credits a game, B ≈ 60, C ≈ 50; about 1,070 games since May 2023.
 
-## Model (props-1.0, Dec 20 2026)
+## Model (props-1.1, Dec 20 2026)
 - Walk-forward projection backtest 2021-2026 beats a 4-game weighted average in all 11 markets (passing 11-14% smaller misses, rushing/receiving 5-9%), PIT calibration within 0.033 everywhere.
-- Page defaults: weight on model 0.5 (untested), provisional tiers A ≥ 6% EV, B 3-6%; quarter Kelly capped at 1.5% of bankroll; at most 6 bets a game on the board.
-- One-sided (Yes-only) anytime-TD prices: 10% margin assumed when de-vigging.
+- Closing-line backtest (tier A pull: DK/FD/10 other US books, 50 min before kickoff, 1,066 games 2023 to week 15 2026; `edge_analysis.py`): the model adds information beyond the market out of sample in every group but earns only 8-19% of the blend weight. Bets are priced with that logistic blend (`board/settings.json` → `blend`, per group [model coef, market coef, intercept]); "Model influence" on the page scales the model coefficient (1.0 = tested).
+- Tested rules (`board/settings.json` → `rules`): rushing-yards UNDER at the better of DK/FD with blended EV 4-10% = tier A (450 bets, +13.2%, t 3.1, positive all 4 seasons); 2-4% = tier B (594 bets, +4.1%, weaker recently). Watch list: receiving-yards and receptions unders at EV 2-10%. Everything else, all overs, anytime TD and any EV above 10% = pass (EV > 10% lost 17.6%).
+- Blind at the better of DK/FD: overs lose 8-13%, unders roughly break even (receptions +0.2%, rush yds +0.5%, rec yds -1.2%, pass yds -9.4%).
+- Quarter Kelly capped at 1.5% of bankroll; at most 6 bets a game on the board. Yes-only anytime-TD prices: 10% margin assumed when de-vigging.
+- Untested: earlier (opening) lines. A tier C pull would test them; the history file stays out of the repo (paid data).
+- To refresh settings after new history: history_from_board.py → backtest_edges.py → edge_analysis.py, then rebuild board/settings.json (see edge_analysis.py output) and rerun build_board.py.

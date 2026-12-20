@@ -18,6 +18,7 @@ from common import PROC, OUT, MARKETS
 from simulate import simulate_game, build_tables
 from match_odds import load_history
 
+BET_BOOKS = ["draftkings", "fanduel"]   # where the user bets; every book still feeds the market consensus
 DISCOVERY = [2023, 2024]
 HOLDOUT = [2025, 2026]
 EV_GRID = [0.0, 0.03, 0.06, 0.10]
@@ -31,9 +32,11 @@ def logit(p):
 
 
 def model_probs(props: pd.DataFrame, n_sims=8000) -> pd.DataFrame:
-    """Re-run the simulator for every game with posted props; P(over), P(push) at each exact line."""
+    """Re-run the simulator for every game with posted props; P(over), P(push) at each exact line
+    (computed once per game/player/market/line, then joined to every book's quote)."""
+    keys = props[["season", "game_id", "player_id", "market_key", "line"]].drop_duplicates()
     out = []
-    for season, ps in props.groupby("season"):
+    for season, ps in keys.groupby("season"):
         art = pickle.load(open(PROC / f"artifacts_{season}.pkl", "rb"))
         tables = build_tables(art["raw_tables"])
         pdf, tdf, kick = art["pdf"], art["tdf"], art["kick"]
@@ -43,13 +46,15 @@ def model_probs(props: pd.DataFrame, n_sims=8000) -> pd.DataFrame:
                 continue
             sims = simulate_game(tr, pdf[pdf.game_id == gid], kick[kick.game_id == gid], art["disp"], tables, n_sims=n_sims,
                                  seed=zlib.crc32(gid.encode()))
-            for r in pg.itertuples():
+            for r in pg.itertuples(index=False):
                 st = sims.get(r.player_id, {}).get(MARKETS[r.market_key][1])
                 if st is None:
                     continue
-                out.append((r.Index, float(np.mean(st > r.line)), float(np.mean(st == r.line)), float(np.median(st)), float(np.mean(st))))
-    m = pd.DataFrame(out, columns=["idx", "p_over_model", "p_push", "model_median", "model_mean"]).set_index("idx")
-    return props.join(m, how="inner")
+                out.append((gid, r.player_id, r.market_key, r.line, float(np.mean(st > r.line)), float(np.mean(st == r.line)),
+                            float(np.median(st)), float(np.mean(st))))
+        print(f"  simulated season {season}", flush=True)
+    m = pd.DataFrame(out, columns=["game_id", "player_id", "market_key", "line", "p_over_model", "p_push", "model_median", "model_mean"])
+    return props.merge(m, on=["game_id", "player_id", "market_key", "line"], how="inner")
 
 
 def attach_outcomes(props):
@@ -73,6 +78,7 @@ def synthetic_platt(season):
 
 def blend_fits(train: pd.DataFrame):
     fits = {}
+    train = train.drop_duplicates(["game_id", "player_id", "market_key", "line"])
     for g, x in train.groupby("grp"):
         x = x[x.result != "push"]
         if len(x) < 300:
@@ -98,7 +104,8 @@ def apply_fits(df, fits):
 
 def run(which="close"):
     import os
-    props = load_history(os.environ.get("ODDS_HISTORY"))
+    cache = PROC.parent / "odds" / "history_matched.parquet"
+    props = pd.read_parquet(cache) if cache.exists() and not os.environ.get("ODDS_HISTORY") else load_history(os.environ.get("ODDS_HISTORY"))
     props = props[props.which == which].copy()
     # market reference: consensus fair prob at the modal line, else the quoting book's own de-vigged prob
     props["fair_over_mkt"] = np.where(props.line == props.modal_line, props.fair_over_mkt, props.fair_over_book)
@@ -130,6 +137,8 @@ def run(which="close"):
                                  df.p_under - (1 - df.fair_over_mkt) * (1 - df.p_push))
     df["profit"] = np.where(df.result == "push", 0.0, np.where(df.result == df.side, df.dec - 1, -1.0))
     df = df[df.dec.notna() & df.ev.notna()]
+    df.to_parquet(OUT / f"edge_bets_{which}_allbooks.parquet")
+    df = df[df.book.isin(BET_BOOKS)]
     df.to_parquet(OUT / f"edge_bets_{which}.parquet")
     return df
 

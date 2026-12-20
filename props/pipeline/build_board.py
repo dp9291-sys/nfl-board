@@ -141,6 +141,7 @@ def main():
         "tiers": {"A": 0.06, "B": 0.03}, "kelly_cap": 0.015, "backtest": bt, "notes": R["notes"],
         "markets": {k: v[0] for k, v in MARKETS.items()}, "games": games,
     }
+    apply_settings(data)
     json.dump(data, open(BOARD / "data.json", "w"), separators=(",", ":"), allow_nan=False)
     lock = json.load(open(BOARD / "lock.json"))
     json.dump(encrypt(data, lock), open(BOARD / "data.enc.json", "w"), separators=(",", ":"))
@@ -148,6 +149,17 @@ def main():
     history_plan()
     print(f"{len(games)} games, {n} players, {nm} player-markets; data.json {os.path.getsize(BOARD / 'data.json') / 1e3:.0f} KB")
 
+
+
+def apply_settings(data):
+    """Tested settings from the odds backtest (board/settings.json, committed): model+market blend, bet rules, results."""
+    f = BOARD / "settings.json"
+    if f.exists():
+        st = json.load(open(f))
+        data.update({k: st[k] for k in ("blend", "rules", "watch", "edge") if k in st})
+        data["trust_default"] = 1.0
+        data["model_version"] = st.get("version", data["model_version"])
+    return data
 
 
 def history_plan():

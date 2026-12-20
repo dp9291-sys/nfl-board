@@ -31,8 +31,11 @@ for i, g in enumerate(d["games"]):
                     mks.setdefault(key, []).append({"name": "Yes", "description": p["name"], "price": 180})
                 else:
                     L = int(dist["md"]) + 0.5
-                    o = 150 if (bk == "draftkings" and mk in ("rec_yds", "rush_yds", "pass_yds")) else po
-                    mks.setdefault(key, []).extend([{"name": "Over", "description": p["name"], "price": o, "point": L}, {"name": "Under", "description": p["name"], "price": pu, "point": L}])
+                    o = 150 if (bk == "draftkings" and mk in ("rec_yds", "pass_yds")) else po
+                    u = pu
+                    if bk == "fanduel" and mk == "rush_yds":
+                        o, u = -165, 135   # generous under: should qualify for the tested rushing-yards-under rule
+                    mks.setdefault(key, []).extend([{"name": "Over", "description": p["name"], "price": o, "point": L}, {"name": "Under", "description": p["name"], "price": u, "point": L}])
         bks.append({"key": bk, "title": bk, "last_update": "2026-12-20T15:00:00Z", "markets": [{"key": kk, "last_update": "2026-12-20T15:00:00Z", "outcomes": v} for kk, v in mks.items()]})
     odds[eid] = {"id": eid, "commence_time": g["kickoff"], "home_team": NAMES[g["home"]], "away_team": NAMES[g["away"]], "bookmakers": bks}
 json.dump(evs, open(f'{T}/events.json', 'w')); json.dump(odds, open(f'{T}/odds.json', 'w'))
