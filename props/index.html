@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NFL Props Board</title>
+<meta name="claude:search" content="A weekly NFL player props betting board. Each player's passing, rushing, receiving, touchdown and kicking props are projected from simulated games and priced against sportsbook lines to show expected value, best bets, a line calculator, a bet log with closing-line value and a tool to download historical prop lines. Green-and-white sportsbook worksheet look.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Same paper-and-turf look as the NFL ATS Board: a bettor's worksheet, numbers first. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1410);--ink:light-dark(#101418,#e8efe9);--mut:light-dark(#5a636b,#9aa8a0);
+--turf:light-dark(#0f6b3a,#0f5a31);--turf2:light-dark(#e6f2ea,#13261b);--line:light-dark(#dfe5e1,#25342b);--red:light-dark(#c62a1f,#ff6b5e);
+--card:light-dark(#fbfcfb,#111c16);--good:light-dark(#0f6b3a,#5fd394)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,44px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3,.num{font-family:"Barlow Condensed",Barlow,sans-serif}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 10px;text-wrap:balance;font-weight:700}
+h2{font-size:30px;line-height:1.05;margin:0 0 8px;font-weight:700}h3{font-size:21px;margin:0 0 6px}
+.hero{background:var(--turf);color:#fff}.hero p{max-width:780px;margin:6px 0;color:#e7f3eb}
+.kpis{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:16px}.kpi b{display:block;font:700 40px/1 "Barlow Condensed","Arial Narrow",sans-serif}.kpi span{font-size:14px;color:#cfe6d7}
+.ctrl{background:var(--turf2);border-bottom:1px solid var(--line);padding:14px max(5vw,16px)}
+.ctrl .wrap{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:end}
+label{font-size:14px;color:var(--mut);display:block}
+input,select,button{font:16px Barlow,sans-serif;color:var(--ink)}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 10px;min-height:44px}
+input[type=number]{width:96px}input[type=range]{padding:0;min-height:44px;width:180px;accent-color:var(--turf)}
+button{min-height:44px;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+button.pri{background:var(--turf);color:#fff;border-color:var(--turf)}button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.mut{color:var(--mut)}.small{font-size:14px}.pos{color:var(--good)}.neg{color:var(--red)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:8px}
+.note{font-size:14px;color:var(--mut);margin-top:8px}
+.btnlink{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:6px;border:1px solid var(--turf);color:var(--good);text-decoration:none;font-weight:600;cursor:pointer}
+textarea{font:14px ui-monospace,monospace;width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--bg);color:var(--ink);min-height:44px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:4px 9px;min-height:36px;font-size:14px;color:var(--ink)}
+.chip input{width:20px;height:20px;min-height:0}
+table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px Barlow;color:var(--mut);text-align:left;padding:8px 6px;border-bottom:2px solid var(--ink);white-space:nowrap}
+.t td{padding:7px 6px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;vertical-align:top}.t td.r,.t th.r{text-align:right}
+.t td small{display:block;color:var(--mut);font-size:13px}
+.scroll{overflow-x:auto}
+.tag{font:700 15px "Barlow Condensed","Arial Narrow",sans-serif;text-align:center;border-radius:4px;padding:4px 8px;border:2px solid var(--line);display:inline-block;min-width:58px}
+.tag.a{background:var(--turf);color:#fff;border-color:var(--turf)}.tag.b{border-color:var(--turf);color:var(--good)}.tag.pass{color:var(--mut)}
+.board{border-top:2px solid var(--ink)}.g{border-bottom:1px solid var(--line)}
+.g>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:96px minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) 110px;gap:10px;align-items:center;padding:12px 4px}
+.g>summary::-webkit-details-marker{display:none}.g>summary:hover{background:var(--turf2)}
+.mt{font:700 24px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}.mt small{font:500 14px Barlow;color:var(--mut);display:block}
+.ln{font:600 19px/1.15 "Barlow Condensed","Arial Narrow",sans-serif}.ln small{display:block;font:500 13px Barlow;color:var(--mut)}
+.panel{padding:4px 4px 20px}
+.track{position:relative;height:14px;background:var(--turf2);border-radius:3px;max-width:520px;margin-top:6px}.fill{position:absolute;inset:0 auto 0 0;background:var(--turf);border-radius:3px}
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
+.res{font:600 18px/1.3 "Barlow Condensed","Arial Narrow",sans-serif;margin-top:10px}
+.empty{padding:16px;border:1px dashed var(--line);border-radius:8px;color:var(--mut)}
+.warn{border-left:4px solid var(--red);padding:4px 0 4px 12px;margin:10px 0;max-width:860px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+@media(max-width:760px){.g>summary{grid-template-columns:minmax(0,1fr) 96px;row-gap:2px}.g>summary .c-time{grid-column:1/-1;font-size:13px}
+ .g>summary .c-ln,.g>summary .c-wx{display:none}}
+@media(max-width:640px){table.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:7.5em;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mut);font-size:13px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+
+<div id="lockScr" style="display:none;position:fixed;inset:0;z-index:50;background:var(--turf);color:#fff;padding:max(10vh,40px) 24px">
+ <form id="lockForm" style="max-width:360px;margin:0 auto" autocomplete="on">
+  <h1 style="font-size:38px">NFL Props Board</h1>
+  <p style="color:#e7f3eb">Enter your NFL Board PIN to unlock this week's projections.</p>
+  <input type="text" name="username" value="nfl-board" autocomplete="username" hidden>
+  <input id="lockPin" type="password" autocomplete="current-password" style="width:100%;font-size:22px;letter-spacing:.2em" aria-label="PIN" required>
+  <label style="color:#fff;display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="lockRem" checked style="width:22px;height:22px;min-height:0"> Remember on this device</label>
+  <button class="pri" style="margin-top:14px;width:100%;background:#fff;color:var(--turf);font-weight:700" id="lockBtn">Unlock</button>
+  <p id="lockMsg" style="color:#ffd6d0;min-height:1.5em"></p>
+ </form>
+</div>
+
+<header class="hero band"><div class="wrap">
+<h1 id="title">Props board loading…</h1>
+<p id="sub">Every player's stat line comes from 10,000 simulated games: drives and scoring tied to the betting total, pass and run volume that reacts to the game script, usage re-split for teammates who are out, opponent-adjusted EPA and weather. Each posted line is priced from that full distribution, blended with the de-vigged market.</p>
+<div class="kpis" id="kpis"></div>
+</div></header>
+
+<main>
+<section class="band" style="padding-top:16px;padding-bottom:12px;border-bottom:1px solid var(--line)"><div class="wrap">
+<div class="row" style="margin-top:0">
+ <h2 style="font-size:26px;margin:0 12px 6px 0">Live props</h2>
+ <label>Odds API key (saved in this browser only)<input type="password" id="okey" autocomplete="off" spellcheck="false" style="width:270px"></label>
+ <label>Markets<select id="mkSet"><option value="all">All 11 (about 11 credits a game)</option><option value="core">Core 5 (about 5 a game)</option></select></label>
+ <button class="pri" id="oRefresh">Refresh lines</button>
+</div>
+<p class="note" id="ostat">Enter your key and press Refresh lines. It pulls every US book's props for games that haven't started.</p>
+<details id="mybooks" style="margin-top:6px"><summary class="small"><b>My sportsbooks</b> <span id="mbN" class="mut"></span></summary>
+ <div class="chips" id="mbList"></div>
+ <p class="note">Bets are priced only at the books you check. Every book still counts toward the market's fair price.</p></details>
+<details id="ofallback" style="margin-top:6px"><summary class="small"><b>If Refresh lines fails (or inside Claude)</b></summary>
+ <p class="small mut">Claude's page viewer blocks outside requests, so here you paste feeds by hand. Step 1: open the free event list and paste it. Step 2: a props link appears for each game; open, copy all, paste. Or use the GitHub Pages copy for one-tap refresh.</p>
+ <div class="row"><a id="evFeed" class="btnlink" href="#" target="_blank" rel="noopener">1. Open event list ↗</a>
+  <label class="btnlink">Load saved .json files<input type="file" id="ofile" accept=".json,application/json" multiple style="display:none"></label></div>
+ <div class="chips" id="gameFeeds"></div>
+ <label style="margin-top:10px">Paste a feed here<textarea id="opaste" rows="2" placeholder='[{"id":"…","home_team":"Kansas City Chiefs", …}] or {"id":"…","bookmakers":[…]}'></textarea></label>
+</details>
+</div></section>
+
+<div class="ctrl"><div class="wrap">
+ <div><label for="trust">Weight on model vs market: <b id="trustv"></b></label><input type="range" id="trust" min="0" max="1" step="0.05"></div>
+ <div><label for="bank">Bankroll ($)</label><input type="number" id="bank" step="50" value="1000"></div>
+ <div><label for="kf">Kelly fraction</label><select id="kf"><option value="0.125">1/8</option><option value="0.25" selected>1/4</option><option value="0.5">1/2</option></select></div>
+ <div><label for="fMk">Market</label><select id="fMk"><option value="">All markets</option></select></div>
+ <div><label for="fQ">Player</label><input id="fQ" type="search" placeholder="Search" style="width:150px"></div>
+ <div class="small mut" style="max-width:300px">Tiers are provisional: <b>A</b> = EV <span id="tA"></span>+, <b>B</b> = <span id="tB"></span>–<span id="tA2"></span>. The odds backtest will replace them with tested thresholds.</div>
+</div></div>
+
+<section class="band" style="padding-top:20px"><div class="wrap">
+<h2>Best bets at your books</h2>
+<p class="mut small" id="bbNote">Bets appear once lines are loaded.</p>
+<div class="scroll"><table class="t stack" id="best"></table></div>
+</div></section>
+
+<section class="band" style="background:var(--turf2)"><div class="wrap">
+<h2>Price any line</h2>
+<p class="mut small" style="max-width:820px">Saw a number in your sportsbook app? Pick the player and market, type the line and both prices (leave Under blank for a one-sided price), and get the model's chance and expected value.</p>
+<div class="calc">
+ <label>Player<input id="cP" list="cPlist" placeholder="Start typing a name"><datalist id="cPlist"></datalist></label>
+ <label>Market<select id="cM"></select></label>
+ <label>Line<input id="cL" type="number" step="0.5" style="width:100%"></label>
+ <label>Over / Yes price<input id="cO" type="number" step="1" placeholder="-110" style="width:100%"></label>
+ <label>Under / No price<input id="cU" type="number" step="1" placeholder="-110" style="width:100%"></label>
+</div>
+<div class="res" id="cRes"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Games</h2>
+<p class="note" style="margin-top:0">Open a game for every player's projection, fair line and the best price on each side. <span id="asof"></span></p>
+<div class="board" id="board"></div>
+<div id="notes"></div>
+</div></section>
+
+<section class="band" style="background:var(--turf2)"><div class="wrap">
+<h2>Bet log and closing-line value</h2>
+<p class="mut small" style="max-width:820px">Log a bet from any table. If you press Refresh lines again shortly before kickoff, the closing price fills in by itself; otherwise type it. Closing-line value (your price measured against the closing fair price) is the earliest honest sign of an edge. <span id="store"></span></p>
+<div class="row" style="margin-top:0"><button id="bkExport">Download backup</button><label class="btnlink">Restore backup<input type="file" id="bkImport" accept=".json" style="display:none"></label><button id="csvExport">Download priced props (CSV)</button></div>
+<div class="kpis" id="logk" style="margin:6px 0 14px"></div>
+<div class="scroll"><table class="t stack" id="log"></table></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Prop line history download (for the edge backtest)</h2>
+<p class="mut small" style="max-width:820px">Pulls past DraftKings, FanDuel and other US book prop lines from your Odds API account, so Claude can test which bets actually beat the market. Runs only on the GitHub Pages copy of this board (Claude's viewer blocks it). Keep the page open while it runs; it keeps the screen awake, saves every pull on this device, and picks up where it left off. Send Claude the file when it's done.</p>
+<div class="row">
+ <label>Pull<select id="hTier"><option value="A">A: closing lines, core 5 markets</option><option value="B">B: closing lines, other 6 markets</option><option value="C">C: opening lines, core 5 (for line value)</option></select></label>
+ <label>From season<select id="hFrom"></select></label><label>To season<select id="hTo"></select></label>
+ <label>Spend at most (credits)<input type="number" id="hBudget" step="1000" value="20000" style="width:120px"></label>
+ <label>Always keep<input type="number" id="hKeep" step="500" value="2000" style="width:100px"></label>
+</div>
+<div class="row"><button class="pri" id="hStart">Start</button><button id="hDl" disabled>Download file</button><button id="hClear" class="small">Clear saved data</button></div>
+<p class="note" id="hEst">Loading plan…</p>
+<div class="track"><div class="fill" id="hBar" style="width:0%"></div></div>
+<p class="note" id="hStat"></p>
+</div></section>
+
+<section class="band" style="background:var(--turf2)"><div class="wrap">
+<h2>How good are the projections?</h2>
+<p class="mut small" style="max-width:820px">Walk-forward test, 2021 to now: each season predicted by models fit only on earlier seasons, scored against what happened. Baseline = the player's 4-game weighted average. Brier skill above 0 means the over/under chances add information. <b>Beating a rolling average is not beating the book</b>: profit and line value get tested once the line history above is loaded.</p>
+<div class="scroll"><table class="t stack" id="bt"></table></div>
+<details style="margin-top:16px"><summary class="small"><b>How a line is priced</b></summary>
+<ul class="small" style="max-width:860px">
+<li><b>Model chance</b> comes straight from the simulated distribution at the exact line (whole-number lines get a push chance), then calibrated with a correction fit on the backtest.</li>
+<li><b>Market chance</b> is the de-vigged consensus of every book quoting that line. Yes-only anytime-TD prices have an assumed 10% margin removed.</li>
+<li><b>Blend:</b> on the log-odds scale, weight × model + (1 − weight) × market. 0.5 is an untested default; the odds backtest measures how much weight the model has earned.</li>
+<li><b>Expected value</b> uses your book's actual price; a push returns the stake. Stakes are your Kelly fraction of full Kelly, capped at <span id="capTxt"></span> of bankroll, A and B tiers only. At most 6 bets per game count toward the board to limit correlated exposure.</li>
+<li><b>Data limits:</b> injuries, starters and weather are as of the build time shown above. A late scratch is not in the numbers: check news before betting.</li>
+</ul></details>
+</div></section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.opacity=0,1800)};
+const IN_CLAUDE=!/github\.io$/.test(location.hostname);
+const OBASE=()=>LS.get('nflats_obase','https://api.the-odds-api.com');
+const TEAMN={"Arizona Cardinals":"ARI","Atlanta Falcons":"ATL","Baltimore Ravens":"BAL","Buffalo Bills":"BUF","Carolina Panthers":"CAR","Chicago Bears":"CHI","Cincinnati Bengals":"CIN","Cleveland Browns":"CLE","Dallas Cowboys":"DAL","Denver Broncos":"DEN","Detroit Lions":"DET","Green Bay Packers":"GB","Houston Texans":"HOU","Indianapolis Colts":"IND","Jacksonville Jaguars":"JAX","Kansas City Chiefs":"KC","Los Angeles Rams":"LA","Los Angeles Chargers":"LAC","Las Vegas Raiders":"LV","Miami Dolphins":"MIA","Minnesota Vikings":"MIN","New England Patriots":"NE","New Orleans Saints":"NO","New York Giants":"NYG","New York Jets":"NYJ","Philadelphia Eagles":"PHI","Pittsburgh Steelers":"PIT","Seattle Seahawks":"SEA","San Francisco 49ers":"SF","Tampa Bay Buccaneers":"TB","Tennessee Titans":"TEN","Washington Commanders":"WAS"};
+const MK={pass_yds:'Passing yards',pass_att:'Pass attempts',pass_cmp:'Completions',pass_tds:'Passing TDs',pass_int:'Interceptions',rush_yds:'Rushing yards',rush_att:'Rush attempts',rec_yds:'Receiving yards',receptions:'Receptions',anytime_td:'Anytime TD',kick_pts:'Kicking points'};
+const CORE=['player_pass_yds','player_rush_yds','player_reception_yds','player_receptions','player_anytime_td'];
+const EXTRA=['player_pass_attempts','player_pass_completions','player_pass_tds','player_pass_interceptions','player_rush_attempts','player_kicking_points'];
+const BOOKS={draftkings:'DraftKings',fanduel:'FanDuel',betmgm:'BetMGM',williamhill_us:'Caesars',betrivers:'BetRivers',espnbet:'ESPN BET',fanatics:'Fanatics',hardrockbet:'Hard Rock Bet'};
+const ONE_SIDED_MARGIN={anytime_td:.10};
+const MAX_PER_GAME=6;
+let D=null,ODDS2MK={},LIVE={},EVIDS={},SNAPS=[],BETS=[],S={},dbCol=null,open=new Set(),INDEX={},MYB=null;
+
+/* ---------- formatting ---------- */
+const odds=o=>o==null?'—':(o>0?'+'+o:String(o).replace('-','−'));
+const dec=a=>a>0?1+a/100:1+100/Math.abs(a);
+const pct=x=>x==null||!isFinite(x)?'—':(100*x).toFixed(1)+'%';
+const evf=x=>x==null||!isFinite(x)?'—':((x>=0?'+':'−')+Math.abs(100*x).toFixed(1)+'%');
+const toAm=x=>{x=+x;if(!isFinite(x))return null;if(Math.abs(x)>=100)return Math.round(x);if(x<=1)return null;return x>=2?Math.round((x-1)*100):Math.round(-100/(x-1))};
+const fairAm=p=>p<=0||p>=1?null:(p>=.5?Math.round(-100*p/(1-p)):Math.round(100*(1-p)/p));
+const ago=ts=>{const m=Math.round((Date.now()-ts)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(ts).toLocaleDateString()};
+const kickTxt=iso=>new Date(iso).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'});
+const lineTxt=(mk,L)=>mk==='anytime_td'?'':String(L);
+const norm=n=>String(n||'').toLowerCase().replace(/[.'’]/g,'').replace(/-/g,' ').replace(/\b(jr|sr|ii|iii|iv|v)\b/g,'').replace(/\s+/g,' ').trim();
+const logit=p=>{p=Math.min(1-1e-4,Math.max(1e-4,p));return Math.log(p/(1-p))},sig=x=>1/(1+Math.exp(-x));
+const GROUP={pass_yds:'yards',rush_yds:'yards',rec_yds:'yards',receptions:'count',pass_att:'count',pass_cmp:'count',rush_att:'count',pass_tds:'td',pass_int:'td',anytime_td:'td',kick_pts:'count'};
+
+/* ---------- model distribution ---------- */
+function pge(d,k){if(k<d.lo)return 1;const i=k-d.lo;return i>=d.s.length?0:d.s[i]/1e4}
+function modelAt(d,L){if(Number.isInteger(L)){const over=pge(d,L+1),push=Math.max(0,pge(d,L)-over);return{over,push}}return{over:pge(d,Math.floor(L)+1),push:0}}
+function calibrate(mk,pc){const c=(D.calib||{})[GROUP[mk]];return c?sig(c[0]*logit(pc)+c[1]):pc}
+/* fair over-chance (no-push) of the market at a line, from every book quoting it */
+function marketFair(quotes,mk,L){const f=[];for(const q of quotes){if(q.line!==L)continue;
+  if(q.over!=null&&q.under!=null){const io=1/dec(q.over),iu=1/dec(q.under);f.push(io/(io+iu))}
+  else if(q.over!=null){f.push(Math.min(.99,(1/dec(q.over))/(1+(ONE_SIDED_MARGIN[mk]??.05))))}}
+ return f.length?f.reduce((a,b)=>a+b,0)/f.length:null}
+function price(p,mk,L,overAm,underAm,quotes){const d=p.mk[mk];if(!d)return null;
+ const {over,push}=modelAt(d,L);const pc=push<1?over/(1-push):0;const pm=calibrate(mk,pc);
+ const mf=quotes?marketFair(quotes,mk,L):(overAm!=null&&underAm!=null?(()=>{const io=1/dec(overAm),iu=1/dec(underAm);return io/(io+iu)})():null);
+ const w=+S.trust;const pf=mf==null?pm:sig(w*logit(pm)+(1-w)*logit(mf));
+ const po=pf*(1-push),pu=(1-pf)*(1-push);
+ const evO=overAm==null?null:po*(dec(overAm)-1)-pu,evU=underAm==null?null:pu*(dec(underAm)-1)-po;
+ return{po,pu,push,pm,mf,evO,evU}}
+function tierOf(ev){return ev>=D.tiers.A?'a':ev>=D.tiers.B?'b':'pass'}
+function stakeOf(ev,pw,pl,am){if(ev<D.tiers.B)return 0;const b=dec(am)-1;const k=Math.max(0,(b*pw-pl)/(b*(pw+pl)));return Math.min(S.bank*D.kelly_cap,S.bank*S.kf*k)}
+
+/* ---------- odds parsing ---------- */
+function gameFor(ev){const h=TEAMN[ev.home_team],a=TEAMN[ev.away_team];if(!h||!a)return null;
+ return D.games.find(g=>g.home===h&&g.away===a&&Math.abs(Date.parse(g.kickoff)-Date.parse(ev.commence_time||g.kickoff))<36*3600e3)||null}
+function playerFor(g,name){const n=norm(name);return INDEX[g.id]?.[n]||null}
+function parseEvent(ev){const g=gameFor(ev);if(!g)return null;const out={};let ts=0,unmatched=new Set();
+ for(const bk of ev.bookmakers||[]){for(const m of bk.markets||[]){const mk=ODDS2MK[m.key];if(!mk)continue;const t=Date.parse(m.last_update||bk.last_update||'');if(t>ts)ts=t;
+  const by={};for(const o of m.outcomes||[]){const p=playerFor(g,o.description);if(!p){if(o.description)unmatched.add(o.description);continue}
+   const side=/^(over|yes)$/i.test(o.name)?'over':/^(under|no)$/i.test(o.name)?'under':null;if(!side)continue;
+   const L=mk==='anytime_td'?0.5:+o.point;if(!isFinite(L))continue;const k=p.id+'|'+L;(by[k]=by[k]||{pid:p.id,line:L})[side]=toAm(o.price)}
+  for(const v of Object.values(by)){((out[v.pid]=out[v.pid]||{})[mk]=out[v.pid][mk]||[]).push({book:bk.key,title:bk.title||BOOKS[bk.key]||bk.key,line:v.line,over:v.over??null,under:v.under??null})}}}
+ return{g,q:out,ts:ts||Date.now(),unmatched:[...unmatched]}}
+function mergeEvent(r){LIVE[r.g.id]={q:r.q,ts:r.ts};}
+function snapNow(gids){const sn={ts:Date.now(),g:{}};for(const id of gids){const L=LIVE[id];if(!L)continue;const c={};
+  for(const[pid,ms]of Object.entries(L.q))for(const[mk,qs]of Object.entries(ms))(c[pid]=c[pid]||{})[mk]=qs.map(q=>[q.book,q.line,q.over,q.under]);sn.g[id]=c}
+ SNAPS.push(sn);SNAPS=SNAPS.slice(-24);LS.set(skey('snaps'),SNAPS)}
+const skey=k=>'nflprops_'+k+'_'+D.season+'_'+D.weeks.join('-');
+
+/* ---------- refresh ---------- */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function marketsParam(){return($('#mkSet').value==='core'?CORE:CORE.concat(EXTRA)).join(',')}
+function evURL(k){return OBASE()+'/v4/sports/americanfootball_nfl/events?apiKey='+encodeURIComponent(k)}
+function propsURL(k,id){return OBASE()+'/v4/sports/americanfootball_nfl/events/'+encodeURIComponent(id)+'/odds?apiKey='+encodeURIComponent(k)+'&regions=us&markets='+marketsParam()+'&oddsFormat=american'}
+async function getJSON(u){const r=await fetch(u,{cache:'no-store'});const txt=await r.text();
+ if(!r.ok){let m=txt;try{m=JSON.parse(txt).message||txt}catch(e){}throw Object.assign(new Error(`Odds API error ${r.status}: ${String(m).slice(0,180)}`),{api:true,status:r.status})}
+ return{j:JSON.parse(txt),rem:r.headers.get('x-requests-remaining'),last:r.headers.get('x-requests-last')}}
+async function refreshLines(onlyGid){const k=$('#okey').value.trim();if(!k){toast('Enter your API key first');$('#okey').focus();return}
+ const btn=$('#oRefresh');btn.disabled=true;$('#ostat').textContent='Finding this week\'s games…';
+ try{const {j:evs}=await getJSON(evURL(k));for(const ev of evs){const g=gameFor(ev);if(g)EVIDS[g.id]=ev.id}LS.set(skey('evids'),EVIDS);
+  const todo=D.games.filter(g=>(!onlyGid||g.id===onlyGid)&&EVIDS[g.id]&&Date.parse(g.kickoff)>Date.now());
+  if(!todo.length){$('#ostat').textContent='No upcoming games on this board are posted yet (games already under way are never priced).';return}
+  let n=0,used=0,rem=null,unm=0;
+  for(const g of todo){$('#ostat').textContent=`Pulling props: ${g.away} @ ${g.home} (${n+1} of ${todo.length})…`;
+   const r=await getJSON(propsURL(k,EVIDS[g.id]));rem=r.rem??rem;used+=+(r.last||0);const p=parseEvent(r.j);if(p){mergeEvent(p);unm+=p.unmatched.length}n++;await sleep(150)}
+  snapNow(todo.map(g=>g.id));LS.set(skey('live'),LIVE);if(rem!=null)LS.set('nflprops_credits',{rem,ts:Date.now()});
+  $('#ostat').textContent=`Props loaded for ${n} game${n>1?'s':''} (${used} credits${rem!=null?', '+Number(rem).toLocaleString()+' left':''}). ${SNAPS.length} pull${SNAPS.length>1?'s':''} saved for line movement and closing prices.${unm?` ${unm} names not on the board (backups or players the model skips).`:''}`;
+  render();toast('Lines loaded')}
+ catch(e){if(e.api){$('#ostat').textContent=e.message+(e.status===401?' Check the key or your remaining credits.':'')}
+  else{$('#ostat').textContent=IN_CLAUDE?'Claude\'s viewer blocks outside requests. Use the paste steps below, or open the GitHub Pages copy of this board for one-tap refresh.':'The request did not go through (network or browser block). Try again, or use the paste steps below.';$('#ofallback').open=true;renderFeeds()}}
+ finally{btn.disabled=false}}
+function loadText(txt,src){let j;try{j=JSON.parse(txt)}catch(e){toast('That is not valid JSON');return}
+ if(j&&j.message&&!Array.isArray(j)&&!j.bookmakers){toast('The API said: '+String(j.message).slice(0,80));return}
+ if(j&&j.kind==='props-history'){toast('That is a history file: send it to Claude');return}
+ const evs=Array.isArray(j)?j:j.data&&!Array.isArray(j.data)?[j.data]:Array.isArray(j.data)?j.data:[j];
+ let props=0,ids=0;const got=[];
+ for(const ev of evs){if(!ev||!ev.home_team)continue;const g=gameFor(ev);if(!g)continue;
+  if(ev.bookmakers&&ev.bookmakers.length){const p=parseEvent(ev);if(p){mergeEvent(p);props++;got.push(g.id)}}else{EVIDS[g.id]=ev.id;ids++}}
+ LS.set(skey('evids'),EVIDS);
+ if(props){snapNow(got);LS.set(skey('live'),LIVE)}
+ $('#ostat').textContent=props?`Loaded props for ${props} game${props>1?'s':''} from ${src}.`:ids?`Found ${ids} game IDs. Now open each game's props link below, copy and paste.`:'Nothing in that feed matched this board\'s games.';
+ $('#opaste').value='';renderFeeds();render()}
+function renderFeeds(){if(!D)return;const k=$('#okey').value.trim();$('#evFeed').href=k?evURL(k):'#';
+ $('#gameFeeds').innerHTML=D.games.filter(g=>EVIDS[g.id]&&Date.parse(g.kickoff)>Date.now()).map(g=>`<a class="chip btnlink" style="min-height:36px" target="_blank" rel="noopener" href="${esc(k?propsURL(k,EVIDS[g.id]):'#')}">2. ${esc(g.away)} @ ${esc(g.home)} props ↗</a>`).join('')}
+
+/* ---------- my books ---------- */
+const myBooks=()=>new Set(MYB||['draftkings','fanduel']);
+function renderBooks(){const seen={...BOOKS};for(const L of Object.values(LIVE))for(const ms of Object.values(L.q))for(const qs of Object.values(ms))for(const q of qs)if(!seen[q.book])seen[q.book]=q.title;
+ const mine=myBooks();const keys=Object.keys(seen).sort((a,b)=>(mine.has(b)-mine.has(a))||seen[a].localeCompare(seen[b]));
+ $('#mbList').innerHTML=keys.map(k=>`<label class="chip"><input type="checkbox" data-bk="${esc(k)}" ${mine.has(k)?'checked':''}>${esc(seen[k])}</label>`).join('');
+ $('#mbN').textContent='('+[...mine].map(k=>seen[k]||k).join(', ')+')'}
+
+/* ---------- pricing every quote ---------- */
+function allPriced(){const out=[];const mine=myBooks();
+ for(const g of D.games){const L=LIVE[g.id];if(!L)continue;const started=Date.parse(g.kickoff)<=Date.now();
+  for(const p of g.players)for(const mk of Object.keys(p.mk)){const qs=L.q[p.id]?.[mk];if(!qs)continue;
+   const best={};for(const q of qs){if(!mine.has(q.book))continue;const r=price(p,mk,q.line,q.over,q.under,qs);if(!r)continue;
+    for(const side of['over','under']){const ev=side==='over'?r.evO:r.evU;if(ev==null)continue;const k=side+'|'+q.line;
+     if(!best[k]||ev>best[k].ev)best[k]={g,p,mk,side,line:q.line,book:q.book,title:q.title,am:side==='over'?q.over:q.under,ev,pw:side==='over'?r.po:r.pu,pl:side==='over'?r.pu:r.po,push:r.push,mf:r.mf==null?null:(side==='over'?r.mf:1-r.mf),pm:side==='over'?r.pm:1-r.pm,started}}}
+   out.push(...Object.values(best))}}
+ return out}
+function bestBets(){const pr=allPriced().filter(x=>!x.started&&x.ev>=D.tiers.B);
+ const byKey={};for(const x of pr){const k=x.g.id+x.p.id+x.mk;if(!byKey[k]||x.ev>byKey[k].ev)byKey[k]=x}
+ const list=Object.values(byKey).sort((a,b)=>b.ev-a.ev);const per={},keep=[];
+ for(const x of list){per[x.g.id]=(per[x.g.id]||0)+1;if(per[x.g.id]<=MAX_PER_GAME)keep.push(x)}
+ for(const x of keep)x.stake=stakeOf(x.ev,x.pw,x.pl,x.am);return keep}
+const passF=(p,mk)=>(!S.fMk||S.fMk===mk)&&(!S.fQ||norm(p.name).includes(norm(S.fQ)));
+
+/* ---------- render ---------- */
+function render(){if(!D)return;renderBooks();
+ const bets=bestBets().filter(x=>passF(x.p,x.mk));const nA=bets.filter(x=>tierOf(x.ev)==='a').length;
+ const loaded=Object.keys(LIVE).length;const cr=LS.get('nflprops_credits',null);
+ $('#kpis').innerHTML=[[D.games.length,'games'],[D.games.reduce((s,g)=>s+g.players.length,0),'players projected'],[loaded?nA:'—','tier A bets'],[loaded?bets.length:'—','A + B bets'],[cr?Number(cr.rem).toLocaleString():'—','Odds API credits left']].map(([b,s])=>`<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+ $('#bbNote').textContent=loaded?(bets.length?`Sorted by expected value. Priced at ${[...myBooks()].map(k=>BOOKS[k]||k).join(', ')}; at most ${MAX_PER_GAME} per game.`:'No bets clear the tier B bar at your books right now.'):'Bets appear once lines are loaded (Refresh lines above, or paste a feed).';
+ $('#best').innerHTML=bets.length?`<thead><tr><th>Player</th><th>Bet</th><th>Book</th><th class="r">Model</th><th class="r">Market</th><th class="r">EV</th><th>Tier</th><th class="r">Stake</th><th></th></tr></thead><tbody>`+bets.map((x,i)=>`<tr><td><b>${esc(x.p.name)}</b><small>${esc(x.p.team)} ${esc(x.p.pos)} · ${esc(x.g.away)} @ ${esc(x.g.home)}${x.p.st?' · '+esc(x.p.st):''}</small></td><td>${esc(MK[x.mk])}<small>${esc(x.mk==='anytime_td'?(x.side==='over'?'Yes':'No'):(x.side==='over'?'Over ':'Under ')+x.line)}</small></td><td>${esc(x.title)}<small>${esc(odds(x.am))}</small></td><td class="r">${pct(x.pw)}</td><td class="r">${pct(x.mf==null?null:x.mf*(1-x.push))}</td><td class="r pos">${evf(x.ev)}</td><td><span class="tag ${tierOf(x.ev)}">${tierOf(x.ev)==='a'?'TIER A':'TIER B'}</span></td><td class="r">$${x.stake.toFixed(0)}</td><td><button data-logbest="${i}">Log</button></td></tr>`).join('')+'</tbody>':'';
+ window.__BEST=bets;
+ $('#board').innerHTML=D.games.map(g=>gameHTML(g)).join('');
+ const nt=(D.notes||[]).map(n=>`<p class="note">${esc(n)}</p>`).join('');$('#notes').innerHTML=nt;
+ renderLog();saveSettings()}
+function gameHTML(g){const L=LIVE[g.id];const started=Date.parse(g.kickoff)<=Date.now();const w=g.wx||{};
+ const wx=w.indoor===1?'indoors':w.wind_mph!=null?`${Math.round(w.temp_f)}° · wind ${Math.round(w.wind_mph)} mph`:'weather not in this build';
+ const sp=g.spread>0?`${g.home} −${g.spread}`:g.spread<0?`${g.away} −${-g.spread}`:'pick';
+ const nb=L?bestBets().filter(x=>x.g.id===g.id).length:0;
+ const isOpen=open.has(g.id);
+ return `<details class="g" data-id="${esc(g.id)}" ${isOpen?'open':''}><summary><span class="c-time small mut">${esc(kickTxt(g.kickoff))}${started?' · started':''}</span>
+ <span class="mt">${esc(g.away)} @ ${esc(g.home)}<small>${esc(sp)} · total ${esc(g.total)}</small></span>
+ <span class="ln c-ln">${L?`lines ${esc(ago(L.ts))}`:'no lines yet'}<small>${g.players.length} players</small></span>
+ <span class="ln c-wx">${esc(wx)}</span>
+ <span class="tag ${nb?'a':'pass'}">${nb?nb+' BET'+(nb>1?'S':''):started?'STARTED':'—'}</span></summary>${isOpen?panelHTML(g):''}</details>`}
+function panelHTML(g){const L=LIVE[g.id];const mine=myBooks();const rows=[];
+ for(const p of g.players)for(const[mk,d]of Object.entries(p.mk)){if(!passF(p,mk))continue;
+  const qs=L?.q[p.id]?.[mk]||[];let cons=null,bo=null,bu=null,r=null;
+  if(qs.length){const cnt={};for(const q of qs)cnt[q.line]=(cnt[q.line]||0)+1;cons=+Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0][0];
+   for(const q of qs){if(!mine.has(q.book)||q.line!==cons)continue;if(q.over!=null&&(!bo||q.over>bo.am))bo={am:q.over,t:q.title};if(q.under!=null&&(!bu||q.under>bu.am))bu={am:q.under,t:q.title}}
+   r=price(p,mk,cons,bo?.am??null,bu?.am??null,qs)}
+  const evb=r?Math.max(r.evO??-9,r.evU??-9):null;const side=r&&evb>-9?((r.evO??-9)>=(r.evU??-9)?'over':'under'):null;
+  rows.push(`<tr><td><b>${esc(p.name)}</b><small>${esc(p.team)} ${esc(p.pos)}${p.st?' · '+esc(p.st):''}</small></td><td>${esc(MK[mk])}</td>
+  <td class="r">${mk==='anytime_td'?pct(pge(d,1)):esc(d.md)}<small>${mk==='anytime_td'?'fair '+esc(odds(fairAm(pge(d,1)))):esc(d.q[0])+'–'+esc(d.q[1])}</small></td>
+  <td class="r">${cons==null?'—':esc(mk==='anytime_td'?'Yes':cons)}<small>${qs.length?qs.length+' quote'+(qs.length>1?'s':''):''}</small></td>
+  <td class="r">${bo?esc(odds(bo.am)):'—'}<small>${bo?esc(bo.t):''}</small></td><td class="r">${bu?esc(odds(bu.am)):'—'}<small>${bu?esc(bu.t):''}</small></td>
+  <td class="r">${r?pct(r.po):'—'}<small>${r&&r.mf!=null?'mkt '+pct(r.mf*(1-r.push)):''}</small></td>
+  <td class="r ${evb>0?'pos':'neg'}">${evb!=null&&evb>-9?evf(evb):'—'}<small>${side?(side==='over'?(mk==='anytime_td'?'Yes':'Over'):(mk==='anytime_td'?'No':'Under')):''}</small></td>
+  <td>${evb!=null&&evb>-9?`<span class="tag ${tierOf(evb)}">${tierOf(evb)==='a'?'A':tierOf(evb)==='b'?'B':'PASS'}</span>`:''}</td></tr>`)}
+ return `<div class="panel"><div class="row" style="margin:0 0 8px"><button data-rg="${esc(g.id)}">Refresh this game's lines</button><span class="small mut">Model median with its 10th–90th percentile range; best Over and Under prices at your books at the consensus line.</span></div>
+ <div class="scroll"><table class="t stack"><thead><tr><th>Player</th><th>Market</th><th class="r">Model</th><th class="r">Line</th><th class="r">Best over</th><th class="r">Best under</th><th class="r">Over chance</th><th class="r">Best EV</th><th>Call</th></tr></thead><tbody>${rows.join('')||'<tr><td colspan="9" class="mut">No players match the filters.</td></tr>'}</tbody></table></div></div>`}
+
+/* ---------- price a line ---------- */
+function allPlayers(){const out=[];for(const g of D.games)for(const p of g.players)out.push({g,p});return out}
+function calcFind(){const v=$('#cP').value.trim();const a=allPlayers();return a.find(x=>`${x.p.name} (${x.p.team})`===v)||a.find(x=>norm(x.p.name)===norm(v))||null}
+function calcMarkets(){const f=calcFind();const sel=$('#cM'),cur=sel.value;sel.innerHTML=f?Object.keys(f.p.mk).map(m=>`<option value="${m}">${MK[m]}</option>`).join(''):'';if(f&&f.p.mk[cur])sel.value=cur;
+ const m=sel.value;if(f&&m&&$('#cL').value===''){const d=f.p.mk[m];$('#cL').value=m==='anytime_td'?0.5:Math.floor(d.md)+0.5}}
+function calcRun(){const f=calcFind();const out=$('#cRes');if(!f){out.textContent='Pick a player from the list.';return}
+ const mk=$('#cM').value,L=+$('#cL').value,o=$('#cO').value===''?null:+$('#cO').value,u=$('#cU').value===''?null:+$('#cU').value;
+ if(!mk||!isFinite(L)){out.textContent='';return}
+ const qs=LIVE[f.g.id]?.q[f.p.id]?.[mk];const r=price(f.p,mk,L,o,u,qs&&qs.some(q=>q.line===L)?qs:null);
+ const d=f.p.mk[mk];const nm=mk==='anytime_td'?['Yes','No']:['Over','Under'];
+ out.innerHTML=`${esc(f.p.name)} ${esc(MK[mk])} ${esc(lineTxt(mk,L))}: model median ${esc(d.md)}. ${nm[0]} ${pct(r.po)} (fair ${esc(odds(fairAm(r.po/(1-r.push))))}), ${nm[1]} ${pct(r.pu)}${r.push>0.0005?`, push ${pct(r.push)}`:''}.`+
+  (o!=null?`<br>${nm[0]} at ${esc(odds(o))}: EV <span class="${r.evO>0?'pos':'neg'}">${evf(r.evO)}</span>${r.evO>=D.tiers.B?` · tier ${tierOf(r.evO).toUpperCase()} · stake $${stakeOf(r.evO,r.po,r.pu,o).toFixed(0)} <button data-logcalc="over">Log it</button>`:''}`:'')+
+  (u!=null?`<br>${nm[1]} at ${esc(odds(u))}: EV <span class="${r.evU>0?'pos':'neg'}">${evf(r.evU)}</span>${r.evU>=D.tiers.B?` · tier ${tierOf(r.evU).toUpperCase()} · stake $${stakeOf(r.evU,r.pu,r.po,u).toFixed(0)} <button data-logcalc="under">Log it</button>`:''}`:'')+
+  (r.mf==null?'<br><span class="small mut">No two-sided market price at this line, so this is the model alone (calibrated).</span>':`<br><span class="small mut">Market fair ${nm[0].toLowerCase()} chance ${pct(r.mf*(1-r.push))}; blended at weight ${(+S.trust).toFixed(2)}.</span>`)}
+
+/* ---------- bet log + CLV ---------- */
+function closingFor(b){const g=D.games.find(x=>x.id===b.gid);if(!g)return null;const ko=Date.parse(g.kickoff);let best=null;
+ for(const sn of SNAPS){if(sn.ts>=ko||!sn.g[b.gid]||!sn.g[b.gid][b.pid]||!sn.g[b.gid][b.pid][b.mk])continue;const qs=sn.g[b.gid][b.pid][b.mk].map(([book,line,over,under])=>({book,line,over,under}));
+  const mine=qs.find(q=>q.book===b.book&&q.line===b.line);const mf=marketFair(qs,b.mk,b.line);if(mf==null)continue;
+  best={ts:sn.ts,am:mine?(b.side==='over'?mine.over:mine.under):null,fair:b.side==='over'?mf:1-mf}}
+ return best}
+function renderLog(){const rows=[...BETS].sort((a,b)=>(b.ts||0)-(a.ts||0));
+ if(!rows.length){$('#log').innerHTML='';$('#logk').innerHTML='<div class="empty">No bets logged yet.</div>';return}
+ let prof=0,w=0,l=0,p=0,cN=0,cS=0,beat=0;
+ for(const b of rows){const am=+b.am;if(b.res==='W'){w++;prof+=b.stake*(dec(am)-1)}else if(b.res==='L'){l++;prof-=b.stake}else if(b.res==='P')p++;
+  const c=clvOf(b);if(c!=null){cN++;cS+=c;if(c>0)beat++}}
+ $('#logk').innerHTML=[[`${w}–${l}${p?'–'+p:''}`,'record'],[(prof>=0?'+$':'−$')+Math.abs(prof).toFixed(0),'profit'],[cN?evf(cS/cN):'—','average line value'],[cN?Math.round(100*beat/cN)+'%':'—','beat the close']].map(([b,s])=>`<div class="kpi"><b class="num">${esc(b)}</b><span class="mut">${esc(s)}</span></div>`).join('');
+ $('#log').innerHTML=`<thead><tr><th>Bet</th><th>Book</th><th class="r">Stake</th><th class="r">Model</th><th>Closing price</th><th class="r">Line value</th><th>Result</th><th></th></tr></thead><tbody>`+rows.map(b=>{const c=clvOf(b),cl=closingFor(b);
+ return `<tr data-b="${esc(b.id)}"><td><b>${esc(b.name)}</b><small>${esc(MK[b.mk])} ${esc(b.mk==='anytime_td'?(b.side==='over'?'Yes':'No'):(b.side==='over'?'Over ':'Under ')+b.line)} · ${esc(b.wk||'')}</small></td><td>${esc(b.title||b.book)}<small>${esc(odds(+b.am))}</small></td><td class="r">$${esc((+b.stake).toFixed(0))}</td><td class="r">${pct(b.p)}</td>
+ <td><input type="number" step="1" data-bf="close" value="${esc(b.close??'')}" placeholder="${cl&&cl.am!=null?esc(cl.am):'e.g. -125'}" aria-label="Closing price" style="width:96px">${cl?`<small>auto: fair ${pct(cl.fair)}</small>`:''}</td>
+ <td class="r ${c>0?'pos':c<0?'neg':''}">${c==null?'—':evf(c)}</td>
+ <td><select data-bf="res" aria-label="Result"><option value="">—</option>${['W','L','P'].map(x=>`<option ${b.res===x?'selected':''}>${x}</option>`).join('')}</select></td><td><button data-bdel="${esc(b.id)}" aria-label="Delete bet">✕</button></td></tr>`}).join('')+'</tbody>'}
+/* line value: your price measured against the closing fair chance (auto) or, if you typed a closing price, its no-vig chance at -110/-110 style symmetry */
+function clvOf(b){const cl=closingFor(b);let fair=cl?cl.fair:null;
+ if(b.close!==''&&b.close!=null&&isFinite(+b.close)){const ic=1/dec(+b.close);fair=fair??Math.min(.99,ic/1.045)}
+ return fair==null?null:fair*dec(+b.am)-1}
+async function saveBet(b){const i=BETS.findIndex(x=>x.id===b.id);if(i>=0)BETS[i]=b;else BETS.push(b);renderLog();
+ if(dbCol){try{await dbCol.doc(b.id).set(b)}catch(e){toast('Could not save to your account')}}else LS.set('nflprops_bets',BETS)}
+async function delBet(id){BETS=BETS.filter(x=>x.id!==id);renderLog();if(dbCol){try{await dbCol.doc(id).delete()}catch(e){}}else LS.set('nflprops_bets',BETS)}
+function logBet(x){saveBet({id:'pb'+Date.now(),ts:Date.now(),wk:`${D.season} W${x.g.week}`,gid:x.g.id,pid:x.p.id,name:x.p.name,mk:x.mk,side:x.side,line:x.line,book:x.book||'',title:x.title||'',am:x.am,stake:Math.max(1,Math.round(x.stake||S.bank*.005)),p:x.pw,close:'',res:''});toast('Bet logged')}
+
+/* ---------- CSV of all priced props ---------- */
+function exportCSV(){const pr=allPriced();if(!pr.length){toast('Load lines first');return}
+ const head=['game','kickoff','player','team','pos','market','side','line','book','price','model_prob','market_prob','ev','tier'];
+ const rows=pr.map(x=>[`${x.g.away} @ ${x.g.home}`,x.g.kickoff,x.p.name,x.p.team,x.p.pos,MK[x.mk],x.side,x.line,x.title,x.am,x.pw.toFixed(4),x.mf==null?'':(x.mf*(1-x.push)).toFixed(4),x.ev.toFixed(4),tierOf(x.ev)]);
+ const csv=[head].concat(rows).map(r=>r.map(v=>/[",\n]/.test(String(v))?`"${String(v).replace(/"/g,'""')}"`:v).join(',')).join('\n');
+ download(new Blob([csv],{type:'text/csv'}),'nfl-props-priced-'+new Date().toISOString().slice(0,10)+'.csv')}
+async function download(blob,name){try{const dl=window.claude?.use?await claude.use('downloads'):null;if(dl){await dl.save({filename:name,data:blob});return}}catch(e){}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove()}
+
+/* ---------- prop line history (browser pull for the backtest) ---------- */
+const HDB={db:null,async open(){if(this.db)return this.db;return this.db=await new Promise((res,rej)=>{const r=indexedDB.open('nflprops_hist',1);r.onupgradeneeded=()=>r.result.createObjectStore('s');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})},
+ tx(mode,fn){return new Promise((res,rej)=>{const t=this.db.transaction('s',mode);const r=fn(t.objectStore('s'));t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error)})},
+ put(k,v){return this.tx('readwrite',st=>st.put(v,k))},get(k){return this.tx('readonly',st=>st.get(k))},keys(){return this.tx('readonly',st=>st.getAllKeys())},
+ async all(){const ks=await this.keys(),vs=await this.tx('readonly',st=>st.getAll());return Object.fromEntries(ks.map((k,i)=>[k,vs[i]]))},clear(){return this.tx('readwrite',st=>st.clear())}};
+let PLAN=null,HRUN=false,HLOCK=null;
+const TIERS={A:{which:'close',mk:CORE},B:{which:'close',mk:EXTRA},C:{which:'open',mk:CORE}};
+const snapTime=(ko,which)=>new Date(Date.parse(ko)-(which==='close'?50*60e3:44*3600e3)).toISOString().replace(/\.\d+Z$/,'Z');
+async function hPlan(){if(!PLAN){PLAN=await (await fetch('history_plan.json',{cache:'no-cache'})).json();const ss=[...new Set(PLAN.games.map(x=>x[1]))].sort();
+  for(const id of['hFrom','hTo'])$('#'+id).innerHTML=ss.map(y=>`<option>${y}</option>`).join('');$('#hFrom').value=String(ss[Math.max(0,ss.length-2)]);$('#hTo').value=String(ss[ss.length-1])}return PLAN}
+function hSel(){const t=$('#hTier').value,f=+$('#hFrom').value,to=+$('#hTo').value;return PLAN.games.filter(x=>x[1]>=f&&x[1]<=to&&Date.parse(x[5])<Date.now()-3*3600e3).sort((a,b)=>b[1]-a[1]||Date.parse(a[5])-Date.parse(b[5])).map(x=>({x,key:x[0]+'|'+t,tier:t}))}
+async function hEstimate(){try{await hPlan();await HDB.open();const done=new Set(await HDB.keys()),sel=hSel(),left=sel.filter(s=>!done.has(s.key));const per=10*TIERS[$('#hTier').value].mk.length;
+  const slots=new Set(left.map(s=>snapTime(s.x[5],TIERS[s.tier].which))).size;
+  $('#hEst').textContent=(IN_CLAUDE?'History pulls run on the GitHub Pages copy of this board (Claude\'s viewer blocks outside requests). ':'')+`${sel.length} games for ${$('#hFrom').value}–${$('#hTo').value}, tier ${$('#hTier').value}: ${left.length} still to pull, about ${(left.length*per+slots).toLocaleString()} credits (${per} a game plus 1 per kickoff slot). ${done.size} pulls saved on this device across all tiers.`;
+  $('#hBar').style.width=(sel.length?100*(sel.length-left.length)/sel.length:0)+'%';$('#hDl').disabled=!done.size;return{sel,left}}catch(e){$('#hEst').textContent='Could not load the plan ('+e.message+').'}}
+function slim(j){const ev=j.data||{};const b={};for(const bk of ev.bookmakers||[]){const m={};for(const mk of bk.markets||[])m[mk.key]=(mk.outcomes||[]).map(o=>[o.description,o.name,o.point??null,o.price]);b[bk.key]=m}return{t:j.timestamp,id:ev.id,b}}
+async function hRun(){if(HRUN){HRUN=false;return}const key=$('#okey').value.trim();if(!key){toast('Enter your API key at the top first');return}
+ const est=await hEstimate();if(!est||!est.left.length){toast('Nothing left to pull for this tier and seasons');return}
+ HRUN=true;$('#hStart').textContent='Pause';try{HLOCK=await navigator.wakeLock?.request('screen')}catch(e){}
+ const budget=+$('#hBudget').value||0,keep=+$('#hKeep').value||0,T=TIERS[est.left[0].tier];let spent=0,n=0,errs=0,rem=null;const total=est.sel.length,done0=total-est.left.length;const evCache={};
+ for(const s of est.left){if(!HRUN)break;const[gid,season,week,H,A,ko]=s.x;const when=snapTime(ko,T.which);const cost=10*T.mk.length+1;
+  if(budget&&spent+cost>budget){$('#hStat').textContent=`Stopped at your ${budget.toLocaleString()}-credit limit. Raise it and press Start to continue.`;break}
+  if(rem!=null&&rem-cost<keep){$('#hStat').textContent=`Stopped to keep ${keep.toLocaleString()} credits in reserve.`;break}
+  try{let evs=evCache[when];if(!evs){const cached=await HDB.get('ev|'+when);if(cached)evs=cached;else{const r=await getJSON(OBASE()+'/v4/historical/sports/americanfootball_nfl/events?apiKey='+encodeURIComponent(key)+'&date='+when);evs=(r.j.data||[]).map(e=>[e.id,TEAMN[e.home_team],TEAMN[e.away_team],e.commence_time]);spent+=+(r.last||1);rem=r.rem!=null?+r.rem:rem;await HDB.put('ev|'+when,evs)}evCache[when]=evs}
+   const ev=evs.find(e=>((e[1]===H&&e[2]===A)||(e[1]===A&&e[2]===H))&&Math.abs(Date.parse(e[3])-Date.parse(ko))<36*3600e3);
+   if(!ev){await HDB.put(s.key,{none:true,t:when});n++;continue}
+   const r=await getJSON(OBASE()+'/v4/historical/sports/americanfootball_nfl/events/'+encodeURIComponent(ev[0])+'/odds?apiKey='+encodeURIComponent(key)+'&date='+when+'&regions=us&oddsFormat=american&markets='+T.mk.join(','));
+   spent+=+(r.last||0);rem=r.rem!=null?+r.rem:rem;await HDB.put(s.key,{...slim(r.j),w:T.which});n++;errs=0}
+  catch(e){if(e.status===401||e.status===403||e.status===429&&errs>1){$('#hStat').textContent='Stopped: '+e.message+'. Saved progress is kept; press Start to resume.';break}
+   if(e.status===422){await HDB.put(s.key,{none:true,t:when});n++;continue}
+   errs++;$('#hStat').textContent='Network error ('+errs+'); retrying…';await sleep(3000);if(errs>=4){$('#hStat').textContent=IN_CLAUDE?'Claude\'s viewer blocks outside requests: run this on the GitHub Pages copy.':'Stopped after repeated errors. Press Start to retry.';break}continue}
+  $('#hBar').style.width=(100*(done0+n)/total)+'%';$('#hStat').textContent=`Pulled ${done0+n} of ${total} · ${spent.toLocaleString()} credits this run${rem!=null?' · '+Number(rem).toLocaleString()+' left':''}…`;$('#hDl').disabled=false;await sleep(200)}
+ HRUN=false;$('#hStart').textContent='Start';try{HLOCK&&HLOCK.release()}catch(e){}
+ const e2=await hEstimate();if(e2&&!e2.left.length)$('#hStat').textContent=`Done: tier ${$('#hTier').value} saved for these seasons. Press Download file and send it to Claude, or pull another tier.`}
+async function hDownload(){const all=await HDB.all();const snaps={};for(const[k,v]of Object.entries(all))if(!k.startsWith('ev|'))snaps[k]=v;
+ const blob=new Blob([JSON.stringify({v:1,kind:'props-history',created:new Date().toISOString(),games:PLAN.games,snaps})],{type:'application/json'});
+ await download(blob,'nfl-prop-history-'+new Date().toISOString().slice(0,10)+'.json');
+ $('#hStat').textContent=`File ready (${(blob.size/1048576).toFixed(1)} MB, ${Object.keys(snaps).length} game pulls). Send it to Claude in your chat.`}
+
+/* ---------- backtest table ---------- */
+function renderBT(){const b=D.backtest||[];if(!b.length){$('#bt').innerHTML='';return}
+ $('#bt').innerHTML=`<thead><tr><th>Market</th><th class="r">Projections</th><th class="r">Miss: model</th><th class="r">Miss: baseline</th><th class="r">Smaller miss</th><th class="r">Brier skill</th></tr></thead><tbody>`+b.map(r=>`<tr><td>${esc(r.market)}</td><td class="r">${(+r.n).toLocaleString()}</td><td class="r">${esc(r.mae_model)}</td><td class="r">${esc(r.mae_naive)}</td><td class="r pos">${esc(r.mae_improve_pct)}%</td><td class="r">${(+r.brier_skill).toFixed(3)}</td></tr>`).join('')+'</tbody>'}
+
+/* ---------- settings ---------- */
+function saveSettings(){LS.set('nflprops_set',S)}
+function readCtl(){S={...S,trust:+$('#trust').value,bank:+$('#bank').value||1000,kf:+$('#kf').value,fMk:$('#fMk').value,fQ:$('#fQ').value.trim()};$('#trustv').textContent=(+S.trust).toFixed(2)+(Math.abs(S.trust-D.trust_default)<.001?' (untested default)':'')}
+
+/* ---------- events ---------- */
+$('#board').addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matches('details.g'))return;const id=d.dataset.id;
+ if(d.open&&!open.has(id)){open.add(id);d.insertAdjacentHTML('beforeend',panelHTML(D.games.find(g=>g.id===id)))}else if(!d.open){open.delete(id);d.querySelector('.panel')?.remove()}},true);
+$('#board').addEventListener('click',e=>{const b=e.target.closest('[data-rg]');if(b)refreshLines(b.dataset.rg)});
+$('#best').addEventListener('click',e=>{const b=e.target.closest('[data-logbest]');if(b)logBet(window.__BEST[+b.dataset.logbest])});
+$('#cRes').addEventListener('click',e=>{const b=e.target.closest('[data-logcalc]');if(!b)return;const f=calcFind();const mk=$('#cM').value,L=+$('#cL').value,side=b.dataset.logcalc;const am=+(side==='over'?$('#cO').value:$('#cU').value);
+ const o=$('#cO').value===''?null:+$('#cO').value,u=$('#cU').value===''?null:+$('#cU').value;const qs=LIVE[f.g.id]?.q[f.p.id]?.[mk];const r=price(f.p,mk,L,o,u,qs&&qs.some(q=>q.line===L)?qs:null);
+ const ev=side==='over'?r.evO:r.evU;logBet({g:f.g,p:f.p,mk,side,line:L,book:'',title:'my book',am,pw:side==='over'?r.po:r.pu,stake:stakeOf(ev,side==='over'?r.po:r.pu,side==='over'?r.pu:r.po,am)})});
+for(const id of['cP'])$('#'+id).addEventListener('change',()=>{$('#cL').value='';calcMarkets();calcRun()});
+$('#cM').addEventListener('change',()=>{$('#cL').value='';calcMarkets();calcRun()});
+for(const id of['cL','cO','cU'])$('#'+id).addEventListener('input',calcRun);
+$('#oRefresh').addEventListener('click',()=>refreshLines());
+$('#okey').addEventListener('input',e=>{LS.set('nflats_okey',e.target.value.trim());renderFeeds()});
+$('#evFeed').addEventListener('click',e=>{if(!$('#okey').value.trim()){e.preventDefault();toast('Enter your API key first')}});
+$('#opaste').addEventListener('paste',()=>setTimeout(()=>{const v=$('#opaste').value.trim();if(v)loadText(v,'paste')},0));
+$('#opaste').addEventListener('change',()=>{const v=$('#opaste').value.trim();if(v)loadText(v,'paste')});
+$('#ofile').addEventListener('change',async e=>{for(const f of e.target.files)loadText(await f.text(),f.name);e.target.value=''});
+$('#mbList').addEventListener('change',e=>{const k=e.target.dataset.bk;if(!k)return;const m=myBooks();e.target.checked?m.add(k):m.delete(k);MYB=[...m];LS.set('nflprops_books',MYB);render()});
+for(const id of['trust','bank','kf','fMk'])$('#'+id).addEventListener('input',()=>{readCtl();render();calcRun()});
+$('#fQ').addEventListener('input',()=>{readCtl();clearTimeout(window.__fq);window.__fq=setTimeout(render,200)});
+$('#log').addEventListener('change',e=>{const tr=e.target.closest('tr[data-b]');if(!tr)return;const b={...BETS.find(x=>x.id===tr.dataset.b)};b[e.target.dataset.bf]=e.target.value;saveBet(b)});
+$('#log').addEventListener('click',e=>{const id=e.target.closest('[data-bdel]')?.dataset.bdel;if(id)delBet(id)});
+$('#csvExport').addEventListener('click',exportCSV);
+$('#bkExport').addEventListener('click',()=>{const o={};for(const k of Object.keys(localStorage))if(k.startsWith('nflprops_'))o[k]=localStorage.getItem(k);download(new Blob([JSON.stringify(o)],{type:'application/json'}),'nfl-props-backup-'+new Date().toISOString().slice(0,10)+'.json')});
+$('#bkImport').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());for(const[k,v]of Object.entries(o))if(k.startsWith('nflprops_'))localStorage.setItem(k,v);toast('Backup restored');location.reload()}catch(err){toast('Could not read that backup')}});
+$('#hStart').addEventListener('click',hRun);$('#hDl').addEventListener('click',hDownload);
+$('#hClear').addEventListener('click',async()=>{if(HRUN)return;await HDB.open();await HDB.clear();hEstimate();toast('Saved history cleared')});
+for(const id of['hTier','hFrom','hTo'])$('#'+id).addEventListener('change',hEstimate);
+
+/* ---------- unlock + boot ---------- */
+const b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),b64e=u=>btoa(String.fromCharCode(...u));
+async function deriveBits(pin,L){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);
+ return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:b64d(L.salt),iterations:L.iter,hash:'SHA-256'},base,256))}
+async function openWith(bits,P){const L=P.lock,E=P.enc;
+ const kk=await crypto.subtle.importKey('raw',bits,'AES-GCM',false,['decrypt']);
+ const pk8=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(L.iv)},kk,b64d(L.priv));
+ const priv=await crypto.subtle.importKey('pkcs8',pk8,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
+ const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},priv,b64d(E.wk));
+ const dk=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+ return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(E.iv)},dk,b64d(E.ct))))}
+function unlock(P){return new Promise(res=>{const scr=$('#lockScr');const show=()=>{scr.style.display='';setTimeout(()=>$('#lockPin').focus(),50)};
+ $('#lockForm').addEventListener('submit',async e=>{e.preventDefault();const pin=$('#lockPin').value;if(!pin)return;$('#lockBtn').disabled=true;$('#lockMsg').textContent='Unlocking…';
+  try{const bits=await deriveBits(pin,P.lock);const d=await openWith(bits,P);if($('#lockRem').checked)LS.set('nflats_lockkey',b64e(bits));scr.style.display='none';$('#lockPin').value='';res(d)}
+  catch(err){$('#lockMsg').textContent='Wrong PIN. Try again.';$('#lockPin').select()}finally{$('#lockBtn').disabled=false}});
+ const saved=LS.get('nflats_lockkey',null);if(saved)openWith(b64d(saved),P).then(res).catch(()=>{try{localStorage.removeItem('nflats_lockkey')}catch(e){}show()});else show()})}
+async function boot(){let j;try{j=await (await fetch('data.json',{cache:'no-cache'})).json()}catch(e){console.error('data load',e);$('#title').textContent='Could not load this week\'s data file.';return}
+ D=j.enc?await unlock(j):j;
+ ODDS2MK=Object.fromEntries(Object.entries(D.markets).map(([k,v])=>[v,k]));
+ for(const g of D.games){const ix={};for(const p of g.players)for(const n of(p.alt||[norm(p.name)]).concat([norm(p.name)]))ix[n]=p;INDEX[g.id]=ix}
+ S=Object.assign({trust:D.trust_default,bank:1000,kf:.25,fMk:'',fQ:''},LS.get('nflprops_set',{}));
+ $('#trust').value=S.trust;$('#bank').value=S.bank;$('#kf').value=S.kf;
+ $('#fMk').innerHTML='<option value="">All markets</option>'+Object.entries(MK).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('#fMk').value=S.fMk||'';$('#fQ').value=S.fQ||'';
+ $('#tA').textContent=$('#tA2').textContent=Math.round(D.tiers.A*100)+'%';$('#tB').textContent=Math.round(D.tiers.B*100)+'%';$('#capTxt').textContent=(D.kelly_cap*100).toFixed(1)+'%';
+ readCtl();MYB=LS.get('nflprops_books',null);
+ const wk=D.weeks.length>1?'Weeks '+D.weeks.join('–'):'Week '+D.weeks[0];
+ $('#title').textContent=`${wk} player props: ${D.games.length} games, every line priced from 10,000 simulations.`;
+ $('#asof').textContent=`Model built ${new Date(D.generated).toLocaleString()} with games through ${D.data_through}; injuries, starters and weather as of then.`;
+ const k0=LS.get('nflats_okey','');if(k0)$('#okey').value=k0;
+ EVIDS=LS.get(skey('evids'),{});SNAPS=LS.get(skey('snaps'),[]);LIVE=LS.get(skey('live'),{});
+ const cr=LS.get('nflprops_credits',null);if(cr)$('#ostat').textContent+=` ${Number(cr.rem).toLocaleString()} credits left as of ${ago(cr.ts)}.`;
+ if(Object.keys(LIVE).length){const ts=Math.max(...Object.values(LIVE).map(x=>x.ts));$('#ostat').textContent=`Showing your last pull (${ago(ts)}). Press Refresh lines for fresh prices.`}
+ $('#cPlist').innerHTML=allPlayers().map(x=>`<option value="${esc(x.p.name)} (${esc(x.p.team)})">`).join('');
+ BETS=LS.get('nflprops_bets',[]);renderFeeds();renderBT();render();hEstimate();
+ $('#store').textContent=IN_CLAUDE?'Saved in this browser until your account storage connects.':'Saved on this device; use Download backup to move it.';
+ accountSync()}
+async function accountSync(){try{if(!window.claude?.use)return;const db=await claude.use('db'),user=await claude.use('user');if(!db||!user)return;const uid=await user.id();if(!uid)return;
+ dbCol=db.collection('data/users/'+uid);const local=LS.get('nflprops_bets',[]);
+ dbCol.onSnapshot(snap=>{BETS=snap.docs.map(d=>({...d.data(),id:d.id}));
+  if(local.length&&!snap.metadata.fromCache){const have=new Set(BETS.map(b=>b.id));const todo=local.filter(b=>!have.has(b.id));local.length=0;LS.set('nflprops_bets',[]);(async()=>{for(const b of todo){try{await dbCol.doc(b.id).set(b)}catch(e){}}})()}
+  renderLog();$('#store').textContent='Saved privately to your account.'},()=>{dbCol=null;$('#store').textContent='Saved in this browser only.'})}catch(e){dbCol=null}}
+boot();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body></html>
