@@ -1,0 +1,221 @@
+{
+ "version": "props-1.1 (tested on closing lines, Dec 20 2026)",
+ "blend": {
+  "count": [
+   0.1285,
+   0.9708,
+   -0.0643
+  ],
+  "td": [
+   0.2789,
+   0.8737,
+   0.1028
+  ],
+  "yards": [
+   0.1431,
+   1.2762,
+   -0.0557
+  ]
+ },
+ "rules": [
+  {
+   "market": "rush_yds",
+   "side": "under",
+   "ev_min": 0.04,
+   "ev_max": 0.1,
+   "tier": "a"
+  },
+  {
+   "market": "rush_yds",
+   "side": "under",
+   "ev_min": 0.02,
+   "ev_max": 0.04,
+   "tier": "b"
+  }
+ ],
+ "watch": [
+  {
+   "market": "rec_yds",
+   "side": "under",
+   "ev_min": 0.02,
+   "ev_max": 0.1
+  },
+  {
+   "market": "receptions",
+   "side": "under",
+   "ev_min": 0.02,
+   "ev_max": 0.1
+  }
+ ],
+ "edge": {
+  "source": "Closing DraftKings/FanDuel lines 50 min before kickoff, 1,066 games 2023 to week 15 of 2026 (tier A pull). Model-market blend for each season fit without that season; rules chosen on 2023-24 and confirmed on 2025-26.",
+  "rules": [
+   {
+    "label": "Rushing yards under, EV 4-10%",
+    "tier": "A",
+    "n": 450,
+    "hit": 0.604,
+    "roi": 0.132,
+    "t": 3.06,
+    "by_season": {
+     "2023": 0.055,
+     "2024": 0.215,
+     "2025": 0.097,
+     "2026": 0.268
+    }
+   },
+   {
+    "label": "Rushing yards under, EV 2-4%",
+    "tier": "B",
+    "n": 594,
+    "hit": 0.552,
+    "roi": 0.041,
+    "t": 1.07,
+    "by_season": {
+     "2023": 0.081,
+     "2024": 0.065,
+     "2025": 0.003,
+     "2026": -0.03
+    }
+   },
+   {
+    "label": "Receiving yards under, EV 2-10% (watch)",
+    "tier": "watch",
+    "n": 1590,
+    "hit": 0.553,
+    "roi": 0.048,
+    "t": 2.02,
+    "by_season": {
+     "2023": 0.018,
+     "2024": 0.097,
+     "2025": 0.106,
+     "2026": 0.023
+    }
+   },
+   {
+    "label": "Receptions under, EV 2-10% (watch)",
+    "tier": "watch",
+    "n": 1929,
+    "hit": 0.569,
+    "roi": 0.026,
+    "t": 1.28,
+    "by_season": {
+     "2023": -0.004,
+     "2024": 0.076,
+     "2025": 0.073,
+     "2026": 0.063
+    }
+   },
+   {
+    "label": "Every other side with EV 2-10%",
+    "tier": "none",
+    "n": 1618,
+    "hit": 0.314,
+    "roi": -0.004,
+    "t": -0.07,
+    "by_season": {
+     "2023": -0.046,
+     "2024": 0.049,
+     "2025": 0.164,
+     "2026": -0.132
+    }
+   },
+   {
+    "label": "Any bet with EV over 10%",
+    "tier": "none",
+    "n": 884,
+    "hit": 0.145,
+    "roi": -0.176,
+    "t": -1.62,
+    "by_season": {
+     "2023": -0.186,
+     "2024": 0.001,
+     "2025": -0.411,
+     "2026": -0.53
+    }
+   }
+  ],
+  "blind": [
+   {
+    "market": "anytime_td",
+    "side": "over",
+    "n": 25648,
+    "roi": -0.13
+   },
+   {
+    "market": "pass_yds",
+    "side": "over",
+    "n": 840,
+    "roi": 0.005
+   },
+   {
+    "market": "pass_yds",
+    "side": "under",
+    "n": 903,
+    "roi": -0.094
+   },
+   {
+    "market": "rec_yds",
+    "side": "over",
+    "n": 7057,
+    "roi": -0.082
+   },
+   {
+    "market": "rec_yds",
+    "side": "under",
+    "n": 6718,
+    "roi": -0.012
+   },
+   {
+    "market": "receptions",
+    "side": "over",
+    "n": 11306,
+    "roi": -0.096
+   },
+   {
+    "market": "receptions",
+    "side": "under",
+    "n": 11404,
+    "roi": 0.002
+   },
+   {
+    "market": "rush_yds",
+    "side": "over",
+    "n": 3388,
+    "roi": -0.104
+   },
+   {
+    "market": "rush_yds",
+    "side": "under",
+    "n": 3279,
+    "roi": 0.005
+   }
+  ],
+  "info": [
+   {
+    "group": "count",
+    "model_share": 0.083,
+    "gain": 0.0005,
+    "gain_lo": 0.0,
+    "gain_hi": 0.001,
+    "n": 6263
+   },
+   {
+    "group": "td",
+    "model_share": 0.187,
+    "gain": 0.0009,
+    "gain_lo": 0.0005,
+    "gain_hi": 0.0013,
+    "n": 12050
+   },
+   {
+    "group": "yards",
+    "model_share": 0.107,
+    "gain": 0.0004,
+    "gain_lo": -0.0002,
+    "gain_hi": 0.001,
+    "n": 10370
+   }
+  ]
+ }
+}

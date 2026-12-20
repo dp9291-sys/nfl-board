@@ -57,7 +57,9 @@ function makeDom(url, dataFile, fetchLog) {
   ta.value = JSON.stringify(JSON.parse(F('odds.json')).ev0); ta.dispatchEvent(new w.Event('change')); await wait(50);
   ok(/Loaded props for 1 game/.test($('#ostat').textContent), 'props paste loads');
   const rows = d.querySelectorAll('#best tbody tr').length; ok(rows > 0, `best bets table has ${rows} rows`);
-  ok(/DraftKings|draftkings/.test($('#best').textContent), 'priced at DraftKings (my books default)');
+  ok(/fanduel/i.test($('#best').textContent) && /Rushing yards/.test($('#best').textContent) && /Under/.test($('#best').textContent), 'best bets are rushing-yards unders at FanDuel (tested rule)');
+  ok(![...d.querySelectorAll('#best tbody tr')].some((tr) => /Receiving yards|Passing yards/.test(tr.textContent) && /Over/.test(tr.textContent)), 'over +150 (EV above the 10% cap) is not a bet');
+  ok(/Tested rules/.test($('#tierTxt').textContent) && $('#edgeT').querySelectorAll('tbody tr').length === 6, 'tested rules and closing-line results shown');
   ok(!/betmgm/i.test($('#best').textContent), 'BetMGM excluded by default');
   // open a game panel
   const g0 = d.querySelector('#board details.g'); g0.open = true; g0.dispatchEvent(new w.Event('toggle')); await wait(20);
@@ -73,12 +75,12 @@ function makeDom(url, dataFile, fetchLog) {
   $('#cO').value = '-110'; $('#cU').value = '-110'; $('#cO').dispatchEvent(new w.Event('input'));
   ok(/Over .*%/.test($('#cRes').textContent) && /EV/.test($('#cRes').textContent), 'calculator: ' + $('#cRes').textContent.slice(0, 120));
   // trust slider moves EV
-  const ev1 = d.querySelector('#best tbody tr td:nth-child(6)')?.textContent;
-  $('#trust').value = '1'; $('#trust').dispatchEvent(new w.Event('input'));
-  const ev2 = d.querySelector('#best tbody tr td:nth-child(6)')?.textContent; ok(ev1 !== ev2, `trust slider changes EV (${ev1} -> ${ev2})`);
+  const ev1 = [...d.querySelectorAll('#best tbody tr')].map((tr) => tr.textContent).join('|');
+  $('#trust').value = '2'; $('#trust').dispatchEvent(new w.Event('input'));
+  const ev2 = [...d.querySelectorAll('#best tbody tr')].map((tr) => tr.textContent).join('|'); ok(ev1 !== ev2, 'model-influence slider changes the priced bets');
   // filters
-  $('#fMk').value = 'anytime_td'; $('#fMk').dispatchEvent(new w.Event('input'));
-  ok([...d.querySelectorAll('#best tbody tr')].every((tr) => /Anytime TD/.test(tr.textContent)), 'market filter applies to best bets');
+  $('#fMk').value = 'receptions'; $('#fMk').dispatchEvent(new w.Event('input'));
+  ok(d.querySelectorAll('#best tbody tr').length === 0, 'market filter applies to best bets');
   $('#fMk').value = ''; $('#fMk').dispatchEvent(new w.Event('input'));
   // CSV + backup
   $('#csvExport').click(); await wait(30); ok((w.__downloads || 0) >= 1, 'CSV download offered');

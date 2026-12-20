@@ -26,14 +26,15 @@ def name_index():
 def attach_ids(odds: pd.DataFrame, feat: pd.DataFrame) -> pd.DataFrame:
     """Match player names to ids using only players on the two teams in that game."""
     idx = name_index()
+    by_name = idx.groupby("nname").player_id.apply(set).to_dict()
     by_game = feat.groupby("game_id").player_id.apply(set).to_dict()
     names = feat.drop_duplicates("player_id").set_index("player_id").player_display_name.to_dict()
-    cache, out = {}, []
+    out = []
     for gid, nm in odds[["game_id", "player"]].drop_duplicates().itertuples(index=False):
         cand = by_game.get(gid, set())
         n = norm_name(nm)
-        hits = idx[(idx.nname == n) & idx.player_id.isin(cand)].player_id.unique()
-        pid = hits[0] if len(hits) == 1 else None
+        hits = by_name.get(n, set()) & cand
+        pid = next(iter(hits)) if len(hits) == 1 else None
         if pid is None and cand:
             choices = {c: norm_name(names.get(c, "")) for c in cand}
             best = process.extractOne(n, choices, scorer=fuzz.token_sort_ratio)
