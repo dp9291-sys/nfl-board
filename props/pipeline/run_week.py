@@ -161,8 +161,14 @@ def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_overr
     pdf, tdf = drift_correct(pdf, tdf)
     tables = build_tables(art["raw_tables"])
     kick = cur_f[(cur_f.position == "K") & cur_f.is_active]
-    # one kicker per team: the one who has actually been kicking (two can be on the active roster)
-    kick = kick.assign(_k=kick.p_fg_att.fillna(0)).sort_values(["team_changed", "days_since", "_k"], ascending=[True, True, False], na_position="last").drop_duplicates(["game_id", "team"])
+    # One kicker per team: two can be on the active roster (an injured starter, a kickoff specialist).
+    # Pick the one who most recently attempted a FG or PAT for this team in a COMPLETED game; future rows
+    # don't count, so the pick is the same for every upcoming week.
+    pgk = pd.read_parquet(PROC / "player_games.parquet", columns=["player_id", "team", "position", "kickoff", "fg_att", "pat_att"])
+    pgk = pgk[(pgk.position == "K") & ((pgk.fg_att.fillna(0) + pgk.pat_att.fillna(0)) > 0)]
+    last_kick = pgk.groupby(["team", "player_id"]).kickoff.max().rename("_last").reset_index()
+    kick = kick.merge(last_kick, on=["team", "player_id"], how="left")
+    kick = kick.assign(_k=kick.p_fg_att.fillna(0)).sort_values(["_last", "_k"], ascending=[False, False], na_position="last").drop_duplicates(["game_id", "team"])
     kick = kick[["game_id", "team", "player_id", "player_display_name", "e_fg_pct"]]
     sims_by_game = {}
     for gid in upcoming.game_id:

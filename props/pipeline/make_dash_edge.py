@@ -12,6 +12,7 @@ for r in st["edge"]["rules"]:
                      s2023=round(100 * bs.get("2023", bs.get(2023, 0)), 1), s2024=round(100 * bs.get("2024", bs.get(2024, 0)), 1),
                      s2025=round(100 * bs.get("2025", bs.get(2025, 0)), 1), s2026=round(100 * bs.get("2026", bs.get(2026, 0)), 1)))
 out = ROOT / "out" / "dash"
+out.mkdir(parents=True, exist_ok=True)
 json.dump({"rows": rows, "meta": meta}, open(out / "edge.json", "w"))
 LABEL = {"pass_yds": "Passing yards", "rush_yds": "Rushing yards", "rec_yds": "Receiving yards", "receptions": "Receptions", "anytime_td": "Anytime TD"}
 blind = [dict(market=LABEL[b["market"]], side=b["side"], n=b["n"], roi_pct=round(100 * b["roi"], 1)) for b in st["edge"]["blind"]]
