@@ -40,7 +40,8 @@ def norm_name(n: str) -> str:
     """Normalise player names for matching odds feeds to nflverse ids."""
     if not isinstance(n, str):
         return ""
-    n = n.lower().replace(".", "").replace("'", "").replace("-", " ")
+    n = re.sub(r"\(.*?\)", " ", n)          # books add team tags to shared names: "Lamar Jackson (BAL)"
+    n = n.lower().replace(".", "").replace("'", "").replace("\u2019", "").replace("-", " ")
     n = re.sub(r"\b(jr|sr|ii|iii|iv|v)\b", "", n)
     return re.sub(r"\s+", " ", n).strip()
 

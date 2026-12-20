@@ -160,7 +160,10 @@ def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_overr
     pdf, tdf = predict_params(res, cur_f, cur_t)
     pdf, tdf = drift_correct(pdf, tdf)
     tables = build_tables(art["raw_tables"])
-    kick = cur_f[(cur_f.position == "K") & cur_f.is_active][["game_id", "team", "player_id", "player_display_name", "e_fg_pct"]]
+    kick = cur_f[(cur_f.position == "K") & cur_f.is_active]
+    # one kicker per team: the one who has actually been kicking (two can be on the active roster)
+    kick = kick.assign(_k=kick.p_fg_att.fillna(0)).sort_values(["team_changed", "days_since", "_k"], ascending=[True, True, False], na_position="last").drop_duplicates(["game_id", "team"])
+    kick = kick[["game_id", "team", "player_id", "player_display_name", "e_fg_pct"]]
     sims_by_game = {}
     for gid in upcoming.game_id:
         tr = tdf[tdf.game_id == gid]

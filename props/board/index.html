@@ -168,6 +168,7 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
 <p class="mut small" style="max-width:860px" id="edgeTxt">Not tested yet.</p>
 <div class="scroll"><table class="t stack" id="edgeT"></table></div>
 <p class="note" id="edgeInfo"></p>
+<p class="note" id="edgeStress"></p>
 <details style="margin-top:16px"><summary class="small"><b>How a line is priced</b></summary>
 <ul class="small" style="max-width:860px">
 <li><b>Model chance</b> comes straight from the simulated distribution at the exact line (whole-number lines get a push chance), then calibrated with a correction fit on the backtest.</li>
@@ -207,7 +208,7 @@ const fairAm=p=>p<=0||p>=1?null:(p>=.5?Math.round(-100*p/(1-p)):Math.round(100*(
 const ago=ts=>{const m=Math.round((Date.now()-ts)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(ts).toLocaleDateString()};
 const kickTxt=iso=>new Date(iso).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'});
 const lineTxt=(mk,L)=>mk==='anytime_td'?'':String(L);
-const norm=n=>String(n||'').toLowerCase().replace(/[.'’]/g,'').replace(/-/g,' ').replace(/\b(jr|sr|ii|iii|iv|v)\b/g,'').replace(/\s+/g,' ').trim();
+const norm=n=>String(n||'').replace(/\(.*?\)/g,' ').toLowerCase().replace(/[.'’]/g,'').replace(/-/g,' ').replace(/\b(jr|sr|ii|iii|iv|v)\b/g,'').replace(/\s+/g,' ').trim();
 const logit=p=>{p=Math.min(1-1e-4,Math.max(1e-4,p));return Math.log(p/(1-p))},sig=x=>1/(1+Math.exp(-x));
 const GROUP={pass_yds:'yards',rush_yds:'yards',rec_yds:'yards',receptions:'count',pass_att:'count',pass_cmp:'count',rush_att:'count',pass_tds:'td',pass_int:'td',anytime_td:'td',kick_pts:'count'};
 
@@ -450,7 +451,8 @@ function renderEdge(){const E=D.edge;if(!E)return;
  $('#edgeTxt').textContent=E.source;
  $('#edgeT').innerHTML=`<thead><tr><th>Bets</th><th class="r">Count</th><th class="r">Won</th><th class="r">Return</th><th class="r">t</th><th class="r">By season (23 / 24 / 25 / 26)</th></tr></thead><tbody>`+E.rules.map(r=>`<tr><td><b>${esc(r.label)}</b></td><td class="r">${(+r.n).toLocaleString()}</td><td class="r">${pct(r.hit)}</td><td class="r ${r.roi>0?'pos':'neg'}">${evf(r.roi)}</td><td class="r">${esc(r.t)}</td><td class="r">${Object.values(r.by_season).map(v=>evf(v)).join(' / ')}</td></tr>`).join('')+'</tbody>';
  const bl=Object.fromEntries((E.blind||[]).map(b=>[b.market+'|'+b.side,b]));const f=(k)=>bl[k]?evf(bl[k].roi):'—';
- $('#edgeInfo').textContent=`Betting blind at the better of DraftKings and FanDuel: overs lost (rec yds ${f('rec_yds|over')}, receptions ${f('receptions|over')}, rush yds ${f('rush_yds|over')}, anytime TD ${f('anytime_td|over')}); unders were close to even (receptions ${f('receptions|under')}, rush yds ${f('rush_yds|under')}). Out of sample the model added information beyond the market in every group, but it earns only ${E.info.map(i=>Math.round(100*i.model_share)+'%').join(' / ')} of the weight (counts / touchdowns / yards). Return is per $1 staked; t above 2 is strong evidence. Bets were placed at closing lines (50 minutes before kickoff); earlier lines are untested.`}
+ $('#edgeInfo').textContent=`Betting blind at the better of DraftKings and FanDuel: overs lost (rec yds ${f('rec_yds|over')}, receptions ${f('receptions|over')}, rush yds ${f('rush_yds|over')}, anytime TD ${f('anytime_td|over')}); unders were close to even (receptions ${f('receptions|under')}, rush yds ${f('rush_yds|under')}). Out of sample the model's information beyond the market was small: it earns ${E.info.map(i=>Math.round(100*i.model_share)+'%').join(' / ')} of the weight (counts / touchdowns / yards)${(()=>{const nm={count:'counts',td:'touchdowns',yards:'yards'},c=E.info.filter(i=>i.gain_lo>0).map(i=>nm[i.group]||i.group);return c.length===E.info.length?', and its gain is clearly above zero in every group':c.length?`, and its gain is clearly above zero only for ${c.join(' and ')}`:', and no group shows a clear gain'})()}. Return is per $1 staked; t above 2 is strong evidence. Bets were placed at closing lines (50 minutes before kickoff); earlier lines are untested.`;
+ $('#edgeStress').textContent=E.stress||''}
 /* ---------- settings ---------- */
 function saveSettings(){LS.set('nflprops_set',S)}
 function readCtl(){S={...S,trust:+$('#trust').value,bank:+$('#bank').value||1000,kf:+$('#kf').value,fMk:$('#fMk').value,fQ:$('#fQ').value.trim()};$('#trustv').textContent=D.blend?(+S.trust).toFixed(1)+'×'+(Math.abs(S.trust-1)<.001?' (tested)':''):(+S.trust).toFixed(2)+(Math.abs(S.trust-D.trust_default)<.001?' (untested default)':'')}
