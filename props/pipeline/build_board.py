@@ -85,14 +85,16 @@ def main():
     ap.add_argument("--sims", type=int, default=10000)
     ap.add_argument("--now", default=None)
     ap.add_argument("--qb", nargs="*", default=[])
+    ap.add_argument("--out", nargs="*", default=[], help='players to treat as OUT (late scratches, inactives): "Ollie Gordon II" or "MIA=Ollie Gordon II"')
     ap.add_argument("--wx", default=None, help='JSON file {game_id: {"temp_f":..,"wind_mph":..,"precip":0/1}} used when Open-Meteo is unreachable')
     a = ap.parse_args()
     wx = json.load(open(a.wx)) if a.wx else None
-    R = simulate_upcoming(a.days, a.sims, a.now, dict(x.split("=", 1) for x in a.qb), wx)
+    R = simulate_upcoming(a.days, a.sims, a.now, dict(x.split("=", 1) for x in a.qb), wx, a.out)
     if R is None:
         raise SystemExit("no upcoming games in window")
     up, sims, pdf, kick, fut = R["upcoming"], R["sims_by_game"], R["pdf"], R["kick"], R["fut"]
-    status = fut.set_index("player_id").report_status.to_dict() if "report_status" in fut else {}
+    # keyed by game: a player has a row per upcoming game, and next week's (no report yet) must not overwrite this week's
+    status = {(g, p): s for g, p, s in zip(fut.game_id, fut.player_id, fut.report_status)} if "report_status" in fut else {}
     games = []
     all_pids = set()
     for g in up.sort_values("kick_utc").itertuples(index=False):
@@ -121,7 +123,7 @@ def main():
                 continue
             all_pids.add(r.player_id)
             players.append({"id": r.player_id, "name": r.player_display_name, "team": r.team, "pos": pos,
-                            "st": status.get(r.player_id) if isinstance(status.get(r.player_id), str) else "", "mk": mk})
+                            "st": status.get((g.game_id, r.player_id)) if isinstance(status.get((g.game_id, r.player_id)), str) else "", "mk": mk})
         w = R["wx"][g.game_id]
         games.append({"id": g.game_id, "week": int(g.week), "home": g.home_team, "away": g.away_team,
                       "kickoff": pd.Timestamp(g.kick_utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "spread": w["spread"], "total": w["total"],

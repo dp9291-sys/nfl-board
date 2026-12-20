@@ -63,7 +63,7 @@ def market_lines(games_upcoming):
     return out
 
 
-def build_future(season, upcoming, qb_override):
+def build_future(season, upcoming, qb_override, out_override=None):
     pg = pd.read_parquet(PROC / "player_games.parquet")
     ros = pd.read_parquet(RAW / "weekly_rosters" / f"roster_weekly_{season}.parquet")
     ros = ros[ros.week == ros.week.max()]
@@ -74,9 +74,25 @@ def build_future(season, upcoming, qb_override):
     dc = dc[dc.dt == dc.dt.max()]; dc["team"] = fix_team(dc.team)
     played = pg[pg.season == season]
     rows, act, notes = [], [], []
+    # late scratches / game-day inactives the injury feed doesn't have yet: ["Ollie Gordon II", "MIA=Ollie Gordon II"]
+    forced = []
+    for x in (out_override or []):
+        t, _, n = x.rpartition("=")
+        forced.append((fix_team(pd.Series([t]))[0] if t else None, n.strip().lower()))
     for g in upcoming.itertuples(index=False):
         wk_inj = inj[(inj.week == g.week)]
+        if wk_inj.empty and len(inj):
+            # this week's report isn't out yet: carry forward the latest report (multi-week injuries stay out)
+            last_wk = inj[inj.week < g.week].week.max()
+            wk_inj = inj[inj.week == last_wk]
+            msg = f"week {g.week}: no injury report yet, using week {last_wk}'s Out/Doubtful list"
+            if msg not in notes:
+                notes.append(msg)
         out_ids = set(wk_inj[wk_inj.report_status.isin(["Out", "Doubtful"])].gsis_id)
+        for t, n in forced:
+            m = ros[(ros.full_name.str.lower() == n) & (ros.team.isin([g.home_team, g.away_team]) if t is None else (ros.team == t))]
+            if len(m) and m.team.iloc[0] in (g.home_team, g.away_team):
+                out_ids |= set(m.gsis_id)
         status = wk_inj.drop_duplicates("gsis_id", keep="last").set_index("gsis_id")
         for team, opp, home in ((g.home_team, g.away_team, 1), (g.away_team, g.home_team, 0)):
             r = ros[(ros.team == team) & (ros.status == "ACT")]
@@ -118,7 +134,7 @@ def kelly(p, dec, frac=0.25, cap=0.015):
     return float(np.clip(f * frac, 0, cap))
 
 
-def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_override=None):
+def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_override=None, out_override=None):
     """Rebuild data, features and simulations for games kicking off in the next `days` days.
     Returns dict(upcoming, season, sims_by_game, pdf, tdf, kick, feat, notes, now)."""
     qb_override = qb_override or {}
@@ -131,7 +147,7 @@ def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_overr
     if upcoming.empty:
         return None
     season = int(upcoming.season.max())
-    fut, fut_act, notes = build_future(season, upcoming, qb_override)
+    fut, fut_act, notes = build_future(season, upcoming, qb_override, out_override)
     tg = pd.read_parquet(PROC / "team_games.parquet")
     ft = tg[tg.game_id.isin(upcoming.game_id)].copy()
     ml = market_lines(upcoming)
