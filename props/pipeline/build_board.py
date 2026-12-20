@@ -85,8 +85,10 @@ def main():
     ap.add_argument("--sims", type=int, default=10000)
     ap.add_argument("--now", default=None)
     ap.add_argument("--qb", nargs="*", default=[])
+    ap.add_argument("--wx", default=None, help='JSON file {game_id: {"temp_f":..,"wind_mph":..,"precip":0/1}} used when Open-Meteo is unreachable')
     a = ap.parse_args()
-    R = simulate_upcoming(a.days, a.sims, a.now, dict(x.split("=", 1) for x in a.qb))
+    wx = json.load(open(a.wx)) if a.wx else None
+    R = simulate_upcoming(a.days, a.sims, a.now, dict(x.split("=", 1) for x in a.qb), wx)
     if R is None:
         raise SystemExit("no upcoming games in window")
     up, sims, pdf, kick, fut = R["upcoming"], R["sims_by_game"], R["pdf"], R["kick"], R["fut"]
