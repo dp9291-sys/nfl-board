@@ -203,7 +203,8 @@ def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_overr
     art = pickle.load(open(PROC / f"artifacts_{season}.pkl", "rb"))
     models = art["models"]
     res = {"player": {k: v for k, v in models.items() if k not in ("pass_att", "rush_att")},
-           "team": {k: v for k, v in models.items() if k in ("pass_att", "rush_att")}}
+           "team": {k: v for k, v in models.items() if k in ("pass_att", "rush_att")},
+           "disp": art["disp"]}   # share calibration lives here: the live board must apply it exactly as the backtest does
     cur_f = feat[feat.season == season]; cur_t = tfeat[tfeat.season == season]
     pdf, tdf = predict_params(res, cur_f, cur_t)
     pdf, tdf = drift_correct(pdf, tdf)

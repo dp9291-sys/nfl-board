@@ -231,6 +231,53 @@ def parity(wx_mode=None, weeks=4):
     return res
 
 
+# ---------------------------------------------------------------- simulator checks
+def sim_checks(season, n_games=12, n_sims=2000):
+    """Run the simulator on this season's last completed games and check (1) teammates' targets and carries never exceed
+    the team pool in any simulated game, and (2) the injury path: with a team's lead back removed and his usage shared out
+    the way the 'player out' scenarios do it, total team carries stay the same and his backup gets more."""
+    import pickle, zlib
+    from simulate import simulate_game, build_tables
+    f = PROC / f"artifacts_{season}.pkl"
+    if not f.exists():
+        return ["simulator checks: no saved models for this season"], {}
+    art = pickle.load(open(f, "rb")); pdf, tdf, kick, disp = art["pdf"], art["tdf"], art["kick"], art["disp"]
+    tabs = build_tables(art["raw_tables"])
+    gids = [g for g, t in tdf[tdf.points.notna()].groupby("game_id") if len(t) == 2 and t.mu_pass_att.notna().all() and t.itt.notna().all()][-n_games:]
+    fails, viol, inj = [], 0, []
+    for gid in gids:
+        tr, pl, kk = tdf[tdf.game_id == gid], pdf[pdf.game_id == gid], kick[kick.game_id == gid]
+        sim = simulate_game(tr, pl, kk, disp, tabs, n_sims=n_sims, seed=zlib.crc32(gid.encode()))
+        for t, T in sim["__team__"].items():
+            if "carry_pool" not in T:
+                return ["simulator checks: the simulator doesn't report team pools (joint allocation missing)"], {}
+            ids = [p for p in pl[pl.team == t].player_id if p in sim]
+            viol += int(np.sum(sum(sim[p].get("targets", 0) for p in ids) > T["target_pool"]))
+            viol += int(np.sum(sum(sim[p].get("carries", 0) for p in ids) > T["carry_pool"]))
+            rb = pl[(pl.team == t) & (pl.position == "RB")].sort_values("m_carry", ascending=False)
+            if len(rb) >= 2 and rb.m_carry.iloc[0] >= 0.3:
+                lead, back = rb.player_id.iloc[0], rb.player_id.iloc[1]
+                x = pl[pl.player_id != lead].copy(); mate = (x.team == t) & x.position.isin(["RB", "FB", "WR", "TE"])
+                v = float(rb.m_carry.iloc[0]); w = x.loc[mate, "m_carry"].fillna(0).clip(lower=0)
+                x.loc[mate, "m_carry"] = (w + v * w / w.sum()).clip(upper=0.95)
+                s2 = simulate_game(tr, x, kk, disp, tabs, n_sims=n_sims, seed=zlib.crc32(gid.encode()))
+                before = float(np.mean(sum(sim[p].get("carries", 0) for p in ids)))
+                after = float(np.mean(sum(s2[p].get("carries", 0) for p in ids if p != lead and p in s2)))
+                inj.append(dict(game=gid, team=t, total_before=before, total_after=after,
+                                backup_before=float(np.mean(sim[back].get("carries", 0))), backup_after=float(np.mean(s2[back].get("carries", 0)))))
+    if viol:
+        fails.append(f"simulator: teammates exceeded the team's targets or carries in {viol} simulated games")
+    I = pd.DataFrame(inj)
+    if len(I):
+        drift = float((I.total_after / I.total_before - 1).abs().max())
+        if drift > 0.03:
+            fails.append(f"injury path: team carries changed {drift:.1%} when a lead back was removed (should stay the same)")
+        if not (I.backup_after > I.backup_before).all():
+            fails.append("injury path: a backup back didn't gain carries when the lead back was removed")
+    return fails, {"games": len(gids), "sims": n_sims, "pool_violations": viol, "injury_cases": int(len(I)),
+                   "injury_max_team_carry_change": round(float((I.total_after / I.total_before - 1).abs().max()), 4) if len(I) else None}
+
+
 # ---------------------------------------------------------------- board integrity
 def board_checks(d, enc, lock):
     fails, notes = [], []
@@ -355,6 +402,8 @@ def check():
         fails.append("leak test result is older than this build (run it again)")
     pf, warns, proj = projection_checks(d["season"])
     fails += pf
+    sf, simr = sim_checks(d["season"])
+    fails += sf
     par = json.load(open(OUT / "qa_parity.json")) if (OUT / "qa_parity.json").exists() else None
     if par is None or par.get("status") != "OK":
         notes.append("live-vs-backtest replay not run" + (f": {par.get('why', '')[:200]}" if par else ""))
@@ -371,11 +420,11 @@ def check():
                              + " (live inputs differ from what the rules were tested on)")
     status = "FAIL" if fails else "WARN" if warns else "PASS"
     rep = {"status": status, "checked": now_iso(), "fails": fails, "warnings": warns, "notes": notes, "board": stats,
-           "leak": {k: lk[k] for k in ("status", "cutoff", "rows_checked")} if lk else None, "projections": proj, "parity": par}
+           "leak": {k: lk[k] for k in ("status", "cutoff", "rows_checked")} if lk else None, "projections": proj, "parity": par, "simulator": simr}
     json.dump(rep, open(OUT / "qa_report.json", "w"), indent=1)
     # short report card on the board (the full report stays in out/qa_report.json)
     card = {"status": status, "checked": rep["checked"], "fails": fails, "warnings": warns, "last_week": proj.get("last_week"), "last_week_games": proj.get("last_week_games"),
-            "leak": lk["status"] if lk else "not run",
+            "leak": lk["status"] if lk else "not run", "simulator": simr,
             "parity": {"week": par["week"], "weeks": par.get("weeks", [par["week"]]), "carry": (d.get("live_cal") or {}).get("carry", 1.0),
                        "raw": {m: par["markets"][m]["live_vs_backtest"] for m in par["markets"]},
                        "m": {m: ((1 + v) * (d.get("live_cal") or {}).get("carry", 1.0) - 1 if m in ("rush_yds", "rush_att") else v)

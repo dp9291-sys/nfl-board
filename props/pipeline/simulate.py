@@ -56,6 +56,37 @@ def _beta(rng, m, kappa, n):
     return rng.beta(m * kappa, (1 - m) * kappa, size=n)
 
 
+def _alloc(rng, base, shares, kappa, n, solo=None):
+    """Split a team's simulated volume (targets or carries) among its players in one draw: shares come from one
+    Dirichlet (mean = each player's predicted share, concentration kappa), then the pool is split multinomially, so
+    teammates compete for the same volume and never exceed the pool. An 'other' bucket takes the share no listed player is
+    expected to get. The pool is the team's volume x max(1, sum of shares): the share models are fit player by player and
+    sum a little over 1 (about 1.03 for carries), and pooling that keeps every player's average exactly as predicted.
+    (Drawing shares separately and rescaling them pulls the lead player down about 5%: he is most of the total.)
+    solo: {index: kappa} for players drawn first with their own Beta spread (quarterbacks' carries); everyone else splits
+    what's left, with means kept so each player's average is still pool x share / max(1, sum).
+    Returns (allocation n x k, pool)."""
+    pool = np.asarray(base, dtype=np.int64)
+    if not shares:
+        return np.zeros((n, 0), dtype=np.int64), pool
+    m = np.clip(np.asarray(shares, dtype=float), 1e-4, None)
+    T = max(1.0, float(m.sum()))
+    pool = np.round(pool * T).astype(np.int64)
+    out = np.zeros((n, len(m)), dtype=np.int64)
+    left = pool.copy()
+    solo = solo or {}
+    for j, kj in solo.items():
+        out[:, j] = rng.binomial(left, np.clip(_beta(rng, m[j] / T, kj, n) * pool / np.maximum(left, 1), 0, 1))
+        left = left - out[:, j]
+    rest = [j for j in range(len(m)) if j not in solo]
+    if rest:
+        mr = m[rest]; Tr = T - float(sum(m[j] for j in solo))
+        a = np.append(mr, Tr - mr.sum()) if Tr - mr.sum() > 1e-6 else mr
+        P = rng.dirichlet(kappa * a / a.sum(), size=n)
+        out[:, rest] = rng.multinomial(left, P)[:, :len(mr)]
+    return out, pool
+
+
 def _lognorm(rng, v, n):
     if v <= 0:
         return np.ones(n)
@@ -131,8 +162,22 @@ def simulate_game(team_rows: pd.DataFrame, players: pd.DataFrame, kickers: pd.Da
         pi_team = tm_p / (tm_p + tm_r) if pd.notna(tm_p) and (tm_p + tm_r) > 0 else disp["pass_td_frac"]
         pi = 0.5 * pi_team + 0.5 * disp["pass_td_frac"]
         pTD = rng.binomial(TD[t], pi); rTD = TD[t] - pTD
-        out["__team__"][t] = dict(points=PTS[t], margin=margin, pass_att=PA, rush_att=RA, tds=TD[t], fgs=FG[t])
+        out["__team__"][t] = dict(points=PTS[t], margin=margin, pass_att=PA, rush_att=RA, targets=TGT, tds=TD[t], fgs=FG[t])
         tp = players[players.team == t]
+        # joint allocation of the team's targets and carries (see _alloc)
+        prow = list(tp.itertuples(index=False))
+        ppos = ["RB" if p.position in ("RB", "FB") else p.position for p in prow]
+        t_idx = [j for j, p in enumerate(prow) if ppos[j] in ("WR", "TE", "RB") and p.m_tgt > 0]
+        c_idx = [j for j, p in enumerate(prow) if p.m_carry > 0.003]
+        # each role keeps its own fitted spread: the main group (WR/TE for targets, RBs for carries) splits what's left
+        # jointly; the others (RB targets, QB and WR/TE carries) are drawn first from the same pool with their own spread
+        TGJ, TPOOL = _alloc(rng, TGT, [prow[j].m_tgt for j in t_idx], disp["kappa_tgt_wrte"], N,
+                            solo={k: disp["kappa_tgt_rb"] for k, j in enumerate(t_idx) if ppos[j] == "RB"})
+        CRJ, CPOOL = _alloc(rng, RA, [prow[j].m_carry for j in c_idx], disp.get("kappa_carry_rb", 20.0), N,
+                            solo={k: disp.get(f"kappa_carry_{'qb' if ppos[j] == 'QB' else 'wr'}", 20.0)
+                                  for k, j in enumerate(c_idx) if ppos[j] != "RB"})
+        out["__team__"][t].update(target_pool=TPOOL, carry_pool=CPOOL)
+        t_col = {j: k for k, j in enumerate(t_idx)}; c_col = {j: k for k, j in enumerate(c_idx)}
         # touchdown allocation weights
         e_ptd = float(np.mean(pTD)); e_rtd = float(np.mean(rTD))
         w_rec = tp.m_rectd.clip(lower=0).fillna(0).to_numpy(); w_rush = tp.m_rushtd.clip(lower=0).fillna(0).to_numpy()
@@ -145,8 +190,7 @@ def simulate_game(team_rows: pd.DataFrame, players: pd.DataFrame, kickers: pd.Da
             st = {}
             # receiving
             if pos in ("WR", "TE", "RB") and p.m_tgt > 0:
-                kap = disp[f"kappa_tgt_{'rb' if pos == 'RB' else 'wrte'}"]
-                tg = rng.binomial(TGT, _beta(rng, p.m_tgt, kap, N))
+                tg = TGJ[:, t_col[j]]
                 rec = rng.binomial(tg, _beta(rng, p.m_catch, disp["kappa_catch"], N))
                 tab = tables[f"rec_{pos}"]
                 s = p.m_ypr / tab.mu
@@ -154,9 +198,7 @@ def simulate_game(team_rows: pd.DataFrame, players: pd.DataFrame, kickers: pd.Da
                 st.update(targets=tg, receptions=rec, receiving_yards=yds)
             # rushing
             if p.m_carry > 0.003:
-                ckey = "rb" if pos == "RB" else ("qb" if pos == "QB" else "wr")
-                kap = disp.get(f"kappa_carry_{ckey}", 20.0)
-                car = rng.binomial(RA, _beta(rng, p.m_carry, kap, N))
+                car = CRJ[:, c_col[j]]
                 tkey = "RB" if pos == "RB" else ("QB" if pos == "QB" else "WR")
                 tab = tables[f"rush_{tkey}"]
                 s = p.m_ypc / tab.mu

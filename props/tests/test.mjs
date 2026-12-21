@@ -133,6 +133,17 @@ function makeDom(url, dataFile, fetchLog) {
   ok(d.querySelectorAll('#best tbody tr').length > 0, 'best bets after refresh');
   ok(!(w.__BEST || []).some((x) => x.g.id === IX.qb_gid && x.p.team === IX.qb_team) && !(w.__BEST || []).some((x) => x.p.id === IX.out_id && x.g.id === IX.gid), 'no best bets for a held-back team or a player ruled out');
   {
+    const B = w.__BEST || [], bank = 1000, sum = (f) => B.reduce((m, x) => { const k = f(x); m[k] = (m[k] || 0) + x.stake; return m; }, {});
+    const sl = (x) => new Date(x.g.kickoff).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    const mx = (o) => Math.max(0, ...Object.values(o));
+    ok(B.length > 0 && mx(sum(sl)) <= 0.05 * bank + 1 && mx(sum((x) => x.g.id)) <= 0.02 * bank + 1 && mx(sum((x) => x.p.team)) <= 0.02 * bank + 1 && B.every((x) => x.stake <= 15.01),
+       `exposure caps hold: max slate $${mx(sum(sl)).toFixed(0)}, game $${mx(sum((x) => x.g.id)).toFixed(0)}, team $${mx(sum((x) => x.p.team)).toFixed(0)} on a $1,000 bankroll`);
+    ok(((w.__HELD || []).length === 0) || /more held back by the caps/.test($('#bbNote').textContent), `bets squeezed out by the caps are reported (${(w.__HELD || []).length} held)`);
+    $('#capS').value = '50'; $('#capG').value = '50'; $('#capT').value = '50'; $('#capS').dispatchEvent(new w.Event('input')); await wait(50);
+    ok((w.__BEST || []).length >= B.length && !(w.__HELD || []).length, 'raising the caps releases the held bets');
+    $('#capS').value = '5'; $('#capG').value = '2'; $('#capT').value = '2'; $('#capS').dispatchEvent(new w.Event('input')); await wait(50);
+  }
+  {
     const lg = w.__inj().find((g) => g.id === IX.line_gid);
     ok(/Game line moved since the build for/.test($('#ostat').textContent) && lg.hold.length > 0 && !(w.__BEST || []).some((x) => x.g.id === IX.line_gid),
        `game whose total moved 3 points is flagged and its bets held back (${IX.line_gid})`);

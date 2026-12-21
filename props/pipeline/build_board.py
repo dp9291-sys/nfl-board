@@ -244,7 +244,7 @@ def apply_settings(data):
     f = BOARD / "settings.json"
     if f.exists():
         st = json.load(open(f))
-        data.update({k: st[k] for k in ("blend", "rules", "watch", "edge") if k in st})
+        data.update({k: st[k] for k in ("blend", "rules", "watch", "edge", "exposure") if k in st})
         data["trust_default"] = 1.0
         data["model_version"] = st.get("version", data["model_version"])
     return data

@@ -8,6 +8,7 @@ from common import OUT, ROOT
 
 RULES = [{"market": "rush_yds", "side": "under", "ev_min": 0.04, "ev_max": 0.10, "tier": "a"},
          {"market": "rush_yds", "side": "under", "ev_min": 0.02, "ev_max": 0.04, "tier": "b"}]
+EXPOSURE = {"slate": 0.05, "game": 0.02, "team": 0.02}   # risk layer defaults (fractions of bankroll); see out/exposure_caps.json
 WATCH = [{"market": "rec_yds", "side": "under", "ev_min": 0.02, "ev_max": 0.10},
          {"market": "receptions", "side": "under", "ev_min": 0.02, "ev_max": 0.10}]
 SOURCE = ("Closing DraftKings/FanDuel lines 50 min before kickoff, 1,066 games 2023 to week 15 of 2026 (tier A pull). "
@@ -66,7 +67,7 @@ def main():
     info = [dict(group=i["group"], model_share=round(i["model_share"], 3), gain=round(i["gain"], 4), gain_lo=round(i["gain_lo"], 4),
                  gain_hi=round(i["gain_hi"], 4), n=int(i["n"])) for i in ea["info_holdout"]]
     blind = [dict(market=x["market"], side=x["side"], n=int(x["n"]), roi=round(float(x["roi"]), 3)) for x in ea["blind"]]
-    out = {"version": "props-1.2", "blend": {g: [round(v, 4) for v in c] for g, c in blend.items()}, "rules": RULES, "watch": WATCH,
+    out = {"version": "props-1.2", "blend": {g: [round(v, 4) for v in c] for g, c in blend.items()}, "rules": RULES, "watch": WATCH, "exposure": EXPOSURE,
            "edge": {"source": SOURCE, "rules": rows, "blind": blind, "info": info, "stress": stress_text(st, pm, rows)}}
     json.dump(out, open(ROOT / "board" / "settings.json", "w"), indent=1)
     print(json.dumps(out["edge"]["rules"], indent=0)); print(out["edge"]["stress"])

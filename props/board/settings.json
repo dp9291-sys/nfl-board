@@ -218,5 +218,10 @@
    }
   ],
   "stress": "Pressure test: tier A returned +10.1% (t 2.29) after a small look-ahead leak in the features was fixed (it was +13.2% before). When the model's opinion was swapped for random noise of the same size, the same rule still averaged +7.0% on the same number of bets (200 shuffles; the real model's edge over them is not statistically clear, p = 0.14). So much of the return is a market pattern: rushing-yard unders at these books win a bit more often than their prices imply. The model's own part shows where it disagrees with the market, and in finding about 4.5x as many qualifying bets (total units p = 0.005). 40% of the profit came from 5 players; without them +6.5% (t 1.39). Weeks 13-18 were the weakest stretch (+2.5% on 112 bets). Both a weaker and a stronger Model influence did worse than 1.0x. Keep stakes small."
+ },
+ "exposure": {
+  "slate": 0.05,
+  "game": 0.02,
+  "team": 0.02
  }
 }
