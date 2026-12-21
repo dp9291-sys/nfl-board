@@ -66,6 +66,19 @@ def market_lines(games_upcoming):
     return out
 
 
+def climate(g, games):
+    """Typical weather for an outdoor game with no forecast: median temperature and wind of past games at the same stadium
+    (else the same home team, else every outdoor game) within a month of this date. The models never saw missing weather
+    in training (10 of 4,454 games), so leaving it blank shifts them arbitrarily (team pass attempts -3%, TD rates -9 to -21%)."""
+    h = games[(games.indoor == 0) & games.temp_f.notna() & games.result.notna()]
+    m = pd.Timestamp(g.kickoff).month
+    h = h[h.kickoff.dt.month.isin({(m - 2) % 12 + 1, m, m % 12 + 1})]
+    for sel in (h[h.stadium == getattr(g, "stadium", None)], h[h.home_team == g.home_team], h):
+        if len(sel) >= 5:
+            return dict(temp_f=float(sel.temp_f.median()), wind_mph=float(sel.wind_mph.median()), precip=0.0, indoor=0.0, src="typical")
+    return dict(temp_f=50.0, wind_mph=8.0, precip=0.0, indoor=0.0, src="typical")
+
+
 def build_future(season, upcoming, qb_override, out_override=None):
     pg = pd.read_parquet(PROC / "player_games.parquet")
     ros = pd.read_parquet(RAW / "weekly_rosters" / f"roster_weekly_{season}.parquet")
@@ -76,6 +89,17 @@ def build_future(season, upcoming, qb_override, out_override=None):
     dc = pd.read_parquet(RAW / "depth_charts" / f"depth_charts_{season}.parquet")
     dc = dc[dc.dt == dc.dt.max()]; dc["team"] = fix_team(dc.team)
     played = pg[pg.season == season]
+    # who actually took offensive snaps in each team's last two games that have snap counts (the backtest's "active" is
+    # "played at least one snap"; the roster alone also counts healthy scratches, which thins everyone's usage share)
+    snaps = pd.read_parquet(PROC / "activity.parquet", columns=["game_id", "season", "team", "gsis_id", "offense_snaps"])
+    snaps = snaps[snaps.season == season]; snaps["team"] = fix_team(snaps.team)
+    kick_of = pg.drop_duplicates("game_id").set_index("game_id").kickoff
+    snaps["kickoff"] = snaps.game_id.map(kick_of)
+    recent = {}
+    for team, x in snaps.dropna(subset=["kickoff"]).groupby("team"):
+        last2 = x.drop_duplicates("game_id").sort_values("kickoff").game_id.tail(2)
+        recent[team] = set(x[x.game_id.isin(last2) & (x.offense_snaps.fillna(0) > 0)].gsis_id)
+    top2 = set(dc[dc.pos_rank.astype(float) <= 2].gsis_id)
     rows, act, notes = [], [], []
     # late scratches / game-day inactives the injury feed doesn't have yet: ["Ollie Gordon II", "MIA=Ollie Gordon II"]
     forced = []
@@ -93,6 +117,13 @@ def build_future(season, upcoming, qb_override, out_override=None):
         for team, opp, home in ((g.home_team, g.away_team, 1), (g.away_team, g.home_team, 0)):
             r = ros[(ros.team == team) & (ros.status == "ACT")]
             active = r[~r.gsis_id.isin(out_ids)]
+            # skill players must look likely to suit up: snaps in the last two games, top two on the depth chart, or listed
+            # Questionable (being considered); healthy scratches and recent call-ups don't dilute the usage split
+            q_ids = set(wk_inj[wk_inj.report_status == "Questionable"].gsis_id)
+            skill = active.position.isin(["RB", "FB", "WR", "TE"])
+            likely = active.gsis_id.isin(recent.get(team, set()) | top2 | q_ids)
+            if team in recent:   # no snap history yet (week 1): keep the roster
+                active = active[~skill | likely]
             for p in active.itertuples(index=False):
                 act.append(dict(game_id=g.game_id, season=season, week=g.week, team=team, player_key=p.gsis_id, gsis_id=p.gsis_id,
                                 player=p.full_name, position=p.depth_chart_position or p.position, offense_pct=np.nan, defense_pct=np.nan,
@@ -130,7 +161,7 @@ def kelly(p, dec, frac=0.25, cap=0.015):
     return float(np.clip(f * frac, 0, cap))
 
 
-def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_override=None, out_override=None):
+def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_override=None, out_override=None, live_cal=None):
     """Rebuild data, features and simulations for games kicking off in the next `days` days.
     Returns dict(upcoming, season, sims_by_game, pdf, tdf, kick, feat, notes, now)."""
     qb_override = qb_override or {}
@@ -156,13 +187,18 @@ def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_overr
             wx = dict(temp_f=float(o["temp_f"]), wind_mph=float(o["wind_mph"]), precip=float(o.get("precip", 0)), indoor=float(o.get("indoor", 0)))
         if g.roof in ("dome", "closed"):
             wx = dict(temp_f=70.0, wind_mph=0.0, precip=0.0, indoor=1.0)
+        if wx.get("indoor") != 1.0 and pd.isna(wx.get("temp_f", np.nan)):
+            wx = climate(g, games)   # never send an outdoor game to the models with blank weather
+        elif wx_override and g.game_id in wx_override:
+            wx["src"] = "forecast"
         wx_used[g.game_id] = dict(wx, spread=float(sp), total=float(tot))
         for team, sign in ((g.home_team, 1), (g.away_team, -1)):
             m = (ft.game_id == g.game_id) & (ft.team == team)
             ft.loc[m, "spread"] = sign * sp; ft.loc[m, "total_line"] = tot
             ft.loc[m, "itt"] = (tot + sign * sp) / 2; ft.loc[m, "opp_itt"] = (tot - sign * sp) / 2
             for k, v in wx.items():
-                ft.loc[m, k] = v
+                if k != "src":
+                    ft.loc[m, k] = v
     feat, tfeat = features.build(future_rows=fut, future_activity=fut_act, future_team_rows=ft)
     art = pickle.load(open(PROC / f"artifacts_{season}.pkl", "rb"))
     models = art["models"]
@@ -171,6 +207,11 @@ def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_overr
     cur_f = feat[feat.season == season]; cur_t = tfeat[tfeat.season == season]
     pdf, tdf = predict_params(res, cur_f, cur_t)
     pdf, tdf = drift_correct(pdf, tdf)
+    if live_cal and abs(live_cal.get("carry", 1.0) - 1.0) > 1e-9:
+        # live rushing correction (qa_gate.py parity): built on Saturday, the board can't know game-day scratches, so carry
+        # shares come out lower than in the backtest the rules were tested on; scale them back to that scale
+        up = pdf.game_id.isin(upcoming.game_id)
+        pdf.loc[up, "m_carry"] = (pdf.loc[up, "m_carry"] * live_cal["carry"]).clip(upper=0.95)
     tables = build_tables(art["raw_tables"])
     kick = cur_f[(cur_f.position == "K") & cur_f.is_active]
     # One kicker per team: two can be on the active roster (an injured starter, a kickoff specialist).

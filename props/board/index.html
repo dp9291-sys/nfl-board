@@ -262,6 +262,18 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function marketsParam(){return($('#mkSet').value==='core'?CORE:CORE.concat(EXTRA)).join(',')}
 function evURL(k){return OBASE()+'/v4/sports/americanfootball_nfl/events?apiKey='+encodeURIComponent(k)}
 function propsURL(k,id){return OBASE()+'/v4/sports/americanfootball_nfl/events/'+encodeURIComponent(id)+'/odds?apiKey='+encodeURIComponent(k)+'&regions=us&markets='+marketsParam()+'&oddsFormat=american'}
+/* game lines: the projections use the spread and total from the build; this checks the current DraftKings/FanDuel line
+   (one request for every game, 2 credits) and flags games whose line has moved since */
+function glURL(k){return OBASE()+'/v4/sports/americanfootball_nfl/odds?apiKey='+encodeURIComponent(k)+'&regions=us&markets=spreads,totals&bookmakers=draftkings,fanduel&oddsFormat=american'}
+let GL={};
+function parseGameLines(arr){for(const ev of Array.isArray(arr)?arr:[]){const g=gameFor(ev);if(!g)continue;const ms=[],ts=[];
+ for(const b of ev.bookmakers||[])for(const m of b.markets||[]){
+  if(m.key==='spreads'){const o=(m.outcomes||[]).find(o=>o.name===ev.home_team);if(o&&isFinite(o.point))ms.push(-o.point)}
+  if(m.key==='totals'){const o=(m.outcomes||[]).find(o=>o.name==='Over');if(o&&isFinite(o.point))ts.push(o.point)}}
+ const av=(a)=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;if(ms.length||ts.length)GL[g.id]={margin:av(ms),total:av(ts),ts:Date.now()}}}
+function lineMove(g){const c=GL[g.id];if(!c)return null;const dm=c.margin!=null&&g.spread!=null?c.margin-g.spread:0,dt=c.total!=null&&g.total!=null?c.total-g.total:0;
+ const flag=Math.abs(dm)>=1.5||Math.abs(dt)>=2,hold=Math.abs(dm)>=2.5||Math.abs(dt)>=2.5;return flag?{dm,dt,hold,c}:null}
+function fav(g,margin){return margin==null?'':margin>=0?`${g.home} by ${Math.abs(margin).toFixed(1)}`:`${g.away} by ${Math.abs(margin).toFixed(1)}`}
 async function getJSON(u){const r=await fetch(u,{cache:'no-store'});const txt=await r.text();
  if(!r.ok){let m=txt;try{m=JSON.parse(txt).message||txt}catch(e){}throw Object.assign(new Error(`Odds API error ${r.status}: ${String(m).slice(0,180)}`),{api:true,status:r.status})}
  return{j:JSON.parse(txt),rem:r.headers.get('x-requests-remaining'),last:r.headers.get('x-requests-last')}}
@@ -277,11 +289,13 @@ async function refreshLines(onlyGid){const k=$('#okey').value.trim();if(!k){toas
  const ids={},start={};for(const ev of Array.isArray(evs)?evs:[]){const g=gameFor(ev);if(g){ids[g.id]=ev.id;start[g.id]=Date.parse(ev.commence_time)||Date.parse(g.kickoff)}}
  EVIDS=ids;LS.set(skey('evids'),EVIDS);
  const begun=(g)=>Math.min(start[g.id]||Infinity,Date.parse(g.kickoff))<=Date.now(),nm=(g)=>`${g.away} @ ${g.home}`;
- const want=D.games.filter(g=>!onlyGid||g.id===onlyGid),skipped=[],loaded=[];let used=0,rem=null,unm=0,stop=null;
+ const want=D.games.filter(g=>!onlyGid||g.id===onlyGid),skipped=[],loaded=[];let used=0,rem=null,unm=0,stop=null,glNote='';
  for(const g of want)if(!ids[g.id]&&!begun(g))skipped.push(`${nm(g)} (not posted)`);
  const todo=want.filter(g=>ids[g.id]&&!begun(g)),live=want.filter(g=>ids[g.id]&&begun(g)).length;
  if(!todo.length){btn.disabled=false;$('#ostat').textContent='No upcoming games on this board are posted yet (games already under way are never priced).'+(skipped.length?` Not posted: ${skipped.length}.`:'');renderFeeds();return}
- try{let i=0;
+ try{try{const r=await getJSON(glURL(k));rem=r.rem??rem;used+=+(r.last||0);parseGameLines(r.j);LS.set(skey('gl'),GL)}
+   catch(e){if(!e.api||e.status===401||e.status===429)throw e;glNote=' Game lines not checked ('+e.status+').'}
+  let i=0;
   for(const g of todo){i++;
    if(begun(g)){skipped.push(`${nm(g)} (started)`);continue}   // kicked off while the pull was running
    $('#ostat').textContent=`Pulling props: ${nm(g)} (${i} of ${todo.length})…`;
@@ -296,8 +310,8 @@ async function refreshLines(onlyGid){const k=$('#okey').value.trim();if(!k){toas
   if(rem!=null)LS.set('nflprops_credits',{rem,ts:Date.now()});
   const why=stop?(stop.api?stop.message+(stop.status===401?' Check the key or your remaining credits.':''):'The connection dropped.'):'';
   $('#ostat').textContent=(loaded.length?`Props loaded for ${loaded.length} game${loaded.length>1?'s':''} (${used} credits${rem!=null?', '+Number(rem).toLocaleString()+' left':''}). ${SNAPS.length} pull${SNAPS.length>1?'s':''} saved for line movement and closing prices.${unm?` ${unm} names not on the board (backups or players the model skips).`:''}`:'No props loaded.')
-   +(skipped.length?` Skipped ${skipped.length}: ${skipped.join(', ')}.`:'')+(live?` ${live} game${live>1?'s':''} already under way (not priced).`:'')+(stop?` Stopped early: ${why}${loaded.length?' The games above were kept.':''}`:'');
-  renderFeeds();render();if(loaded.length)toast('Lines loaded')}}
+   +(skipped.length?` Skipped ${skipped.length}: ${skipped.join(', ')}.`:'')+(()=>{const mv=D.games.filter(g=>lineMove(g));return mv.length?` Game line moved since the build for ${mv.map(g=>g.away+' @ '+g.home).join(', ')}${mv.some(g=>lineMove(g).hold)?' (bets held back where it moved 2.5+)':''}.`:''})()+glNote+(live?` ${live} game${live>1?'s':''} already under way (not priced).`:'')+(stop?` Stopped early: ${why}${loaded.length?' The games above were kept.':''}`:'');
+  applyInjuries();renderFeeds();render();if(loaded.length)toast('Lines loaded')}}
 function loadText(txt,src){let j;try{j=JSON.parse(txt)}catch(e){toast('That is not valid JSON');return}
  if(j&&j.message&&!Array.isArray(j)&&!j.bookmakers){toast('The API said: '+String(j.message).slice(0,80));return}
  if(j&&j.kind==='props-history'){toast('That is a history file: send it to Claude');return}
@@ -356,7 +370,7 @@ function gameHTML(g){const L=LIVE[g.id];const started=Date.parse(g.kickoff)<=Dat
  const isOpen=open.has(g.id);
  return `<details class="g" data-id="${esc(g.id)}" ${isOpen?'open':''}><summary><span class="c-time small mut">${esc(kickTxt(g.kickoff))}${started?' · started':''}</span>
  <span class="mt">${esc(g.away)} @ ${esc(g.home)}<small>${esc(sp)} · total ${esc(g.total)}</small></span>
- <span class="ln c-ln">${L?`lines ${esc(ago(L.ts))}`:'no lines yet'}<small>${g.players.length} players${g.inj&&g.inj.changes.length?` · ${g.inj.changes.length} injury update${g.inj.changes.length>1?'s':''}`:''}</small></span>
+ <span class="ln c-ln">${L?`lines ${esc(ago(L.ts))}`:'no lines yet'}<small>${g.players.length} players${lineMove(g)?' · line moved':''}${g.inj&&g.inj.changes.length?` · ${g.inj.changes.length} injury update${g.inj.changes.length>1?'s':''}`:''}</small></span>
  <span class="ln c-wx">${esc(wx)}</span>
  <span class="tag ${nb?'a':'pass'}">${nb?nb+' BET'+(nb>1?'S':''):started?'STARTED':'—'}</span></summary>${isOpen?panelHTML(g):''}</details>`}
 function panelHTML(g){const L=LIVE[g.id];const mine=myBooks();const rows=[];
@@ -478,8 +492,8 @@ function renderQA(){const Q=D&&D.qa,box=$('#qaBox');if(!Q){box.style.display='no
  $('#qaLine').innerHTML=`<b style="color:${Q.status==='PASS'?'var(--turf)':Q.status==='WARN'?'light-dark(#9a6200,#f0b44c)':'var(--red)'}">${esc(Q.status==='PASS'?'✓':Q.status==='WARN'?'!':'✗')}</b> Checked ${esc(when)}: ${esc(word)}. Tap for the report card.`;
  const nm={rush_yds:'Rushing yds',rec_yds:'Receiving yds',receptions:'Receptions',pass_yds:'Passing yds'};
  $('#qaBody').innerHTML=(Q.fails.length?`<p><b>Failed:</b> ${Q.fails.map(esc).join('; ')}</p>`:'')+(Q.warnings.length?`<p><b>Warnings:</b> ${Q.warnings.map(esc).join('; ')}</p>`:'')
-  +`<p>Every refresh must pass: board integrity (one QB and kicker per team, no Out players, injury tags match the official report, valid distributions, right PIN lock), and a leak test (features rebuilt without recent games must not change: ${esc(Q.leak)}). Projections are graded against actual results; drift is flagged here.</p>`
-  +(Q.rows&&Q.rows.length?`<table class="stack"><thead><tr><th>Market</th><th>Week ${esc(Q.last_week)}${Q.last_week_games!=null?` (${esc(Q.last_week_games)} games graded so far)`:''}: over / under median</th><th>Last 4 weeks: over / under</th><th>Inside 80% range</th><th>Season error vs 4-game avg</th></tr></thead><tbody>${Q.rows.map(r=>`<tr><td>${esc(nm[r.m]||r.m)}</td><td>${pc(r.lw_over)} / ${pc(r.lw_under)} <span class="mut">(${r.lw_n})</span></td><td>${pc(r.over)} / ${pc(r.under)} <span class="mut">(${r.n})</span></td><td>${pc(r.in80)}</td><td>${esc(r.mae)} vs ${esc(r.mae_naive)}</td></tr>`).join('')}</tbody></table><p class="small mut">An unbiased model lands near 50/50 over the median (ties at the median count as neither) and about 80% inside its 80% range. One week swings a lot; the 4-week column is the one to watch.</p>`:'')}
+  +`<p>Every refresh must pass: board integrity (one QB and kicker per team, no Out players, injury tags match the official report, valid distributions, right PIN lock), and a leak test (features rebuilt without recent games must not change: ${esc(Q.leak)}). Projections are graded against actual results; drift is flagged here. The last column replays finished weeks the way this board is built (roster and injury report, no game-day inactives, forecast weather) and compares with the backtest the rules were tested on.${Q.parity&&Q.parity.carry&&Q.parity.carry!==1?` Built on Saturday, the board can't know game-day scratches, so live carries come out low; they're scaled ×${Number(Q.parity.carry).toFixed(3)} back to the backtest's scale (fit on these weeks${Q.parity.held_out?`; on weeks it wasn't fit on, rushing yards went ${pc(Q.parity.held_out.over_raw)} over / ${pc(Q.parity.held_out.under_raw)} under the median before the correction and ${pc(Q.parity.held_out.over_cal)} / ${pc(Q.parity.held_out.under_cal)} after`:''}). The rushing rows show what's left after it.`:''}</p>`
+  +(Q.rows&&Q.rows.length?`<table class="stack"><thead><tr><th>Market</th><th>Week ${esc(Q.last_week)}${Q.last_week_games!=null?` (${esc(Q.last_week_games)} games graded so far)`:''}: over / under median</th><th>Last 4 weeks: over / under</th><th>Inside 80% range</th><th>Season error vs 4-game avg</th>${Q.parity?`<th>Built live way vs backtest (wk ${esc((Q.parity.weeks||[Q.parity.week])[0])}–${esc((Q.parity.weeks||[Q.parity.week]).slice(-1)[0])})</th>`:''}</tr></thead><tbody>${Q.rows.map(r=>`<tr><td>${esc(nm[r.m]||r.m)}</td><td>${pc(r.lw_over)} / ${pc(r.lw_under)} <span class="mut">(${r.lw_n})</span></td><td>${pc(r.over)} / ${pc(r.under)} <span class="mut">(${r.n})</span></td><td>${pc(r.in80)}</td><td>${esc(r.mae)} vs ${esc(r.mae_naive)}</td>${Q.parity?`<td>${Q.parity.m[r.m]==null?'–':(Q.parity.m[r.m]>0?'+':'')+(100*Q.parity.m[r.m]).toFixed(1)+'%'}</td>`:''}</tr>`).join('')}</tbody></table><p class="small mut">An unbiased model lands near 50/50 over the median (ties at the median count as neither) and about 80% inside its 80% range. One week swings a lot; the 4-week column is the one to watch.</p>`:'')}
 function renderEdge(){const E=D.edge;if(!E)return;
  $('#tierTxt').innerHTML='Tested rules: <b>A</b> = rushing-yards under at EV 4–10%, <b>B</b> = rushing-yards under at EV 2–4%. Everything else is a pass; receiving-yards and receptions unders are on the watch list.';
  $('#edgeTxt').textContent=E.source;
@@ -582,12 +596,17 @@ function applyInjuries(){if(!D)return;
     for(const q of c.p){if(outs.includes(q.id))continue;const i=pl.findIndex(p=>p.id===q.id);
      if(i>=0)pl[i]={...pl[i],mk:{...pl[i].mk,...q.mk},adj:c.name};else pl.push({...q,st:'',adj:c.name,hold:pl.find(p=>p.team===team&&p.hold)?.hold})}}
    pl=pl.filter(p=>!outs.includes(p.id))}
+  const lm=lineMove(g);if(lm&&lm.hold)for(const p of pl)p.hold=p.hold||'line moved'
   g.players=pl}}
-function injNote(g){const I=g.inj;if(!I||(!I.changes.length&&!I.qbOut.length))return'';const li=[];
+function lineNote(g){const lm=lineMove(g);if(!lm)return'';const c=lm.c;
+ return `<div class="note" style="margin:0 0 8px"><b>Game line moved since the build</b> (DraftKings/FanDuel, ${esc(ago(c.ts))}): `
+  +(c.total!=null&&g.total!=null?`total ${g.total} → ${c.total.toFixed(1)}`:'')+(c.margin!=null&&g.spread!=null?`${c.total!=null?'; ':''}${esc(fav(g,g.spread))} → ${esc(fav(g,c.margin))}`:'')
+  +`. The projections assume the old line${lm.hold?', so this game\'s bets are held back':': treat these props with caution'}.</div>`}
+function injNote(g){const I=g.inj;if(!I||(!I.changes.length&&!I.qbOut.length))return lineNote(g);const li=[];
  for(const c of I.changes)li.push(`${esc(c.name)} (${esc(c.team)}): ${esc(c.was||'not listed')} → <b>${esc(c.now||'not listed')}</b>`);
  if(I.scn.length)li.push(`Teammates re-projected without ${I.scn.map(esc).join(' and ')}${I.multi.length?'; more than one player out on '+I.multi.map(esc).join(', ')+', only the biggest absence is modelled':''}.`);
  for(const t of I.qbOut)li.push(`<b>${esc(t)} starting QB out</b>: this board's ${esc(t)} projections assume him, so ${esc(t)} bets are held back.`);
- return `<div class="note" style="margin:0 0 8px">Injury updates since the build (${esc(INJ.src)}, ${esc(ago(INJ.fetched))}):<br>${li.join('<br>')}</div>`}
+ return lineNote(g)+`<div class="note" style="margin:0 0 8px">Injury updates since the build (${esc(INJ.src)}, ${esc(ago(INJ.fetched))}):<br>${li.join('<br>')}</div>`}
 function injStatus(){if(!INJ)return;const n=D.games.reduce((s,g)=>s+(g.inj?g.inj.changes.length:0),0),sc=D.games.reduce((s,g)=>s+(g.inj?g.inj.scn.length:0),0),qb=D.games.flatMap(g=>g.inj?g.inj.qbOut:[]);
  $('#istat').textContent=`Injuries: ${INJ.src} as of ${new Date(INJ.ts||INJ.fetched).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})} (checked ${ago(INJ.fetched)}). `+(n?`${n} status change${n>1?'s':''} since the build`+(sc?`; ${sc} team${sc>1?'s':''} re-projected for players ruled out`:'')+(qb.length?`; starting QB out for ${qb.join(', ')} (bets held back)`:'')+'. Open a game for details.':'No changes since the build.')+' Late scratches not yet on ESPN are not covered.'}
 $('#iRefresh').addEventListener('click',()=>refreshInjuries(true));
@@ -613,7 +632,7 @@ async function boot(){let j;try{j=await (await fetch('data.json',{cache:'no-cach
  const cr=LS.get('nflprops_credits',null);if(cr)$('#ostat').textContent+=` ${Number(cr.rem).toLocaleString()} credits left as of ${ago(cr.ts)}.`;
  if(Object.keys(LIVE).length){const ts=Math.max(...Object.values(LIVE).map(x=>x.ts));$('#ostat').textContent=`Showing your last pull (${ago(ts)}). Press Refresh lines for fresh prices.`}
  $('#cPlist').innerHTML=allPlayers().map(x=>`<option value="${esc(x.p.name)} (${esc(x.p.team)})">`).join('');
- BETS=LS.get('nflprops_bets',[]);renderFeeds();renderBT();render();hEstimate();refreshInjuries(false);
+ BETS=LS.get('nflprops_bets',[]);GL=LS.get(skey('gl'),{});renderFeeds();renderBT();render();hEstimate();refreshInjuries(false);
  $('#store').textContent=IN_CLAUDE?'Saved in this browser until your account storage connects.':'Saved on this device; use Download backup to move it.';
  accountSync()}
 async function accountSync(){try{if(!window.claude?.use)return;const db=await claude.use('db'),user=await claude.use('user');if(!db||!user)return;const uid=await user.id();if(!uid)return;
