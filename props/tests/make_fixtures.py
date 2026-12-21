@@ -76,5 +76,14 @@ for g in games:
     ents.append((t, qb["name"], "QB", _ts(g["kickoff"], -20)))
 espn = {"timestamp": "2026-12-20T15:00:00Z", "injuries": [{"displayName": t, "injuries": [{"status": "Out", "date": dt, "shortComment": "test",
         "athlete": {"displayName": n, "position": {"abbreviation": pos}, "team": {"abbreviation": ESPN_AB.get(t, t)}}}]} for t, n, pos, dt in ents]}
+# game lines (spreads/totals): one game's total has moved 3 points since the build
+mv = next(g for g in games[1:] if g["id"] not in {exp.get("gid"), exp.get("later"), exp.get("qb_gid")})
+exp["line_gid"] = mv["id"]
+gl = [{"id": f"gl{i}", "commence_time": g["kickoff"], "home_team": NAMES[g["home"]], "away_team": NAMES[g["away"]],
+       "bookmakers": [{"key": bk, "markets": [
+           {"key": "spreads", "outcomes": [{"name": NAMES[g["home"]], "price": -110, "point": -(g["spread"] or 0)}, {"name": NAMES[g["away"]], "price": -110, "point": (g["spread"] or 0)}]},
+           {"key": "totals", "outcomes": [{"name": "Over", "price": -110, "point": (g["total"] or 44) + (3 if g is mv else 0)}, {"name": "Under", "price": -110, "point": (g["total"] or 44) + (3 if g is mv else 0)}]}]}
+           for bk in ("draftkings", "fanduel")]} for i, g in enumerate(games)]
+json.dump(gl, open(f'{T}/gamelines.json', 'w'))
 json.dump(espn, open(f'{T}/espn_inj.json', 'w')); json.dump(exp, open(f'{T}/inj_expect.json', 'w'))
 print("fixtures ok", len(evs), "injury test:", exp)

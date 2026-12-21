@@ -35,6 +35,7 @@ function makeDom(url, dataFile, fetchLog) {
         if (u.includes('site.api.espn.com') && u.includes('/injuries')) return res(F('espn_inj.json'));
         if (u.includes('/historical/') && u.includes('/events?')) return res(JSON.stringify({ timestamp: '2025-09-04T23:30:00Z', data: [{ id: 'h1', home_team: 'Philadelphia Eagles', away_team: 'Dallas Cowboys', commence_time: '2025-09-05T00:20:00Z' }, { id: 'h2', home_team: 'Los Angeles Chargers', away_team: 'Kansas City Chiefs', commence_time: '2025-09-06T00:00:00Z' }] }));
         if (u.includes('/historical/') && u.includes('/odds?')) return res(JSON.stringify({ timestamp: '2025-09-04T23:30:00Z', data: { id: 'h1', bookmakers: [{ key: 'draftkings', markets: [{ key: 'player_reception_yds', outcomes: [{ name: 'Over', description: 'CeeDee Lamb', point: 70.5, price: -115 }] }] }] } }));
+        if (u.includes('/sports/americanfootball_nfl/odds?') && u.includes('markets=spreads')) return res(F('gamelines.json'));
         if (u.includes('/events?')) return res(F('events.json'));
         const m = u.match(/events\/(ev\d+)\/odds/);
         if (m && m[1] === FAIL_EV) return res(JSON.stringify({ message: 'Event not found. The event may have expired or the event id is invalid.' }), 404);
@@ -131,6 +132,12 @@ function makeDom(url, dataFile, fetchLog) {
   ok(log.filter((u) => /events\/ev\d+\/odds/.test(u)).length === NG && log.some((u) => /regions=us/.test(u) && /player_kicking_points/.test(u)), 'calls each game with all 11 markets');
   ok(d.querySelectorAll('#best tbody tr').length > 0, 'best bets after refresh');
   ok(!(w.__BEST || []).some((x) => x.g.id === IX.qb_gid && x.p.team === IX.qb_team) && !(w.__BEST || []).some((x) => x.p.id === IX.out_id && x.g.id === IX.gid), 'no best bets for a held-back team or a player ruled out');
+  {
+    const lg = w.__inj().find((g) => g.id === IX.line_gid);
+    ok(/Game line moved since the build for/.test($('#ostat').textContent) && lg.hold.length > 0 && !(w.__BEST || []).some((x) => x.g.id === IX.line_gid),
+       `game whose total moved 3 points is flagged and its bets held back (${IX.line_gid})`);
+    ok(w.__inj().filter((g) => g.id !== IX.line_gid && g.id !== IX.qb_gid).every((g) => g.hold.length === 0), 'games whose line did not move are untouched');
+  }
   ok(/41,234/.test($('#kpis').textContent), 'credits left shown');
   // the clock moves past the first kickoff and the last game's event is gone: started games and the dead event are skipped,
   // every other game still loads and the board refreshes
@@ -150,7 +157,8 @@ function makeDom(url, dataFile, fetchLog) {
   $('#mkSet').value = 'core'; const n0 = log.length;
   const g1 = d.querySelector('#board details.g'); g1.open = true; g1.dispatchEvent(new w.Event('toggle')); await wait(20);
   g1.querySelector('[data-rg]').click(); await wait(500);
-  const calls = log.slice(n0).filter((u) => /\/odds\?/.test(u)); ok(calls.length === 1 && !/kicking/.test(calls[0]), 'single-game refresh uses core markets only');
+  const calls = log.slice(n0).filter((u) => /\/events\/[^/]+\/odds\?/.test(u)); ok(calls.length === 1 && !/kicking/.test(calls[0]), 'single-game refresh uses core markets only');
+  ok(log.slice(n0).filter((u) => /markets=spreads,totals/.test(u)).length === 1, 'single-game refresh also checks the game line (one request)');
   // history pull
   await wait(200);
   ok(/still to pull/.test($('#hEst').textContent), 'history estimate: ' + $('#hEst').textContent);

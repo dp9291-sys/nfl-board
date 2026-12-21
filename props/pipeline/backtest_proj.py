@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from common import PROC, OUT, MARKETS
 from model import fit_all, predict_params, save_disp, drift_correct
-from simulate import simulate_game, build_tables, pit
+from simulate import simulate_game, build_tables, pit, wind_factor, WIND_BASE
 
 STAT_BY_POS = {
     "QB": ["pass_yds", "pass_att", "pass_cmp", "pass_tds", "pass_int", "rush_yds", "rush_att", "anytime_td"],
@@ -37,8 +37,29 @@ def prop_like(r) -> bool:
     return r.position == "K"
 
 
+def fit_wind_k(season):
+    """Strength of the wind adjustment for `season`, from earlier seasons' backtests only (walk-forward): least squares of
+    the passing-yards shortfall on raw projection x (wind - 10 mph) in outdoor games with wind over 10 mph. Raw = projection
+    before any wind scaling (mean / wind_scale). Clipped to [0, 0.02] per mph."""
+    files = [OUT / f"proj_backtest_{s}.parquet" for s in range(2018, season)]
+    files = [f for f in files if f.exists()]
+    if not files:
+        return 0.0, 0
+    x = pd.concat([pd.read_parquet(f) for f in files])
+    x = x[(x.market == "pass_yds") & x.actual.notna()]
+    g = pd.read_parquet(PROC / "games.parquet", columns=["game_id", "wind_mph", "indoor"])
+    x = x.merge(g, on="game_id", how="left")
+    raw = x["mean"] / (x["wind_scale"] if "wind_scale" in x else 1.0)
+    m = (x.indoor == 0) & (x.wind_mph > WIND_BASE)
+    xx = (raw * (x.wind_mph - WIND_BASE))[m]; yy = (raw - x.actual)[m]
+    if len(xx) < 30:
+        return 0.0, int(len(xx))
+    return float(np.clip((xx * yy).sum() / (xx * xx).sum(), 0.0, 0.02)), int(len(xx))
+
+
 def season_artifacts(feat, tfeat, plays, season):
     res = fit_all(feat, tfeat, season, plays)
+    res["disp"]["wind_k"], res["disp"]["wind_k_n"] = fit_wind_k(season)
     pdf, tdf = predict_params(res, feat[feat.season == season], tfeat[tfeat.season == season])
     pdf, tdf = drift_correct(pdf, tdf)
     kick = feat[(feat.season == season) & (feat.position == "K") & feat.is_active][["game_id", "team", "player_id", "player_display_name", "e_fg_pct",
@@ -62,6 +83,7 @@ def run_season(art, n_sims=3000, only_completed=True):
         pl = pdf[pdf.game_id == gid]
         kk = kick[kick.game_id == gid]
         sims = simulate_game(tr, pl, kk, disp, tables, n_sims=n_sims, seed=zlib.crc32(gid.encode()))
+        wsc = wind_factor(tr, disp.get("wind_k", 0.0))
         for r in pl.itertuples(index=False):
             if not prop_like(r):
                 continue
@@ -77,7 +99,8 @@ def run_season(art, n_sims=3000, only_completed=True):
                 rows.append(dict(game_id=gid, season=r.season, week=r.week, player_id=r.player_id, name=r.player_display_name,
                                  team=r.team, position=pos, market=mk, actual=y, mean=a.mean(), median=np.median(a), sd=a.std(),
                                  q10=np.quantile(a, 0.1), q90=np.quantile(a, 0.9), pit=pit(a, y, rng), naive=naive, syn_line=line,
-                                 p_over_syn=float(np.mean(a > line)) if pd.notna(line) else np.nan))
+                                 p_over_syn=float(np.mean(a > line)) if pd.notna(line) else np.nan,
+                                 wind_scale=wsc if mk in ("pass_yds", "rec_yds") else 1.0))
         for k in kk.itertuples(index=False):
             if k.player_id in sims and k.n_prev >= 1:
                 a = sims[k.player_id]["kicking_points"]; y = k.kicking_points
@@ -101,7 +124,8 @@ def main(seasons):
         r = run_season(art)
         r.to_parquet(OUT / f"proj_backtest_{s}.parquet")
         allres.append(r)
-        print(f"season {s}: fit {t1 - t0:.0f}s, sim {time.time() - t1:.0f}s, rows {len(r)}", flush=True)
+        print(f"season {s}: fit {t1 - t0:.0f}s, sim {time.time() - t1:.0f}s, rows {len(r)}, wind_k {art['disp'].get('wind_k', 0):.4f} "
+              f"(from {art['disp'].get('wind_k_n', 0)} windy QB games in earlier seasons)", flush=True)
     return pd.concat(allres)
 
 

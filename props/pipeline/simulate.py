@@ -63,6 +63,22 @@ def _lognorm(rng, v, n):
     return np.exp(rng.normal(-s2 / 2, np.sqrt(s2), n))
 
 
+WIND_BASE = 10.0
+
+
+def wind_factor(team_rows: pd.DataFrame, k) -> float:
+    """Scale for passing and receiving yards in strong wind. The component models under-react to wind (in 15+ mph games
+    passing yards came in about 5% under projection). k is fit walk-forward on earlier seasons' backtests
+    (backtest_proj.fit_wind_k) and stored with each season's settings as disp["wind_k"]."""
+    if not k:
+        return 1.0
+    w = float(team_rows.wind_mph.iloc[0]) if "wind_mph" in team_rows else np.nan
+    ind = float(team_rows.indoor.iloc[0]) if "indoor" in team_rows else 0.0
+    if not np.isfinite(w) or ind == 1 or w <= WIND_BASE:
+        return 1.0
+    return float(max(0.8, 1 - k * (w - WIND_BASE)))
+
+
 def simulate_game(team_rows: pd.DataFrame, players: pd.DataFrame, kickers: pd.DataFrame, disp: dict, tables: dict,
                   n_sims: int = 4000, seed: int = 0) -> dict:
     """team_rows: the 2 team rows for the game. players: eligible player rows with m_* params.
@@ -163,6 +179,12 @@ def simulate_game(team_rows: pd.DataFrame, players: pd.DataFrame, kickers: pd.Da
             out[p.player_id] = st
         for k in kickers[kickers.team == t].itertuples(index=False):
             out[k.player_id] = {"kicking_points": 3 * FG[t] + XP[t]}
+    f = wind_factor(team_rows, disp.get("wind_k", 0.0))
+    if f < 1.0:
+        for st in out.values():
+            for c in ("passing_yards", "receiving_yards"):
+                if c in st:
+                    st[c] = np.round(st[c] * f)
     return out
 
 
