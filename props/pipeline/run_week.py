@@ -161,7 +161,7 @@ def kelly(p, dec, frac=0.25, cap=0.015):
     return float(np.clip(f * frac, 0, cap))
 
 
-def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_override=None, out_override=None):
+def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_override=None, out_override=None, live_cal=None):
     """Rebuild data, features and simulations for games kicking off in the next `days` days.
     Returns dict(upcoming, season, sims_by_game, pdf, tdf, kick, feat, notes, now)."""
     qb_override = qb_override or {}
@@ -207,6 +207,11 @@ def simulate_upcoming(days=8.0, sims=10000, now=None, qb_override=None, wx_overr
     cur_f = feat[feat.season == season]; cur_t = tfeat[tfeat.season == season]
     pdf, tdf = predict_params(res, cur_f, cur_t)
     pdf, tdf = drift_correct(pdf, tdf)
+    if live_cal and abs(live_cal.get("carry", 1.0) - 1.0) > 1e-9:
+        # live rushing correction (qa_gate.py parity): built on Saturday, the board can't know game-day scratches, so carry
+        # shares come out lower than in the backtest the rules were tested on; scale them back to that scale
+        up = pdf.game_id.isin(upcoming.game_id)
+        pdf.loc[up, "m_carry"] = (pdf.loc[up, "m_carry"] * live_cal["carry"]).clip(upper=0.95)
     tables = build_tables(art["raw_tables"])
     kick = cur_f[(cur_f.position == "K") & cur_f.is_active]
     # One kicker per team: two can be on the active roster (an injured starter, a kickoff specialist).

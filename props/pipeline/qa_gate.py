@@ -74,22 +74,13 @@ def leak():
 
 
 # ---------------------------------------------------------------- live-vs-backtest parity
-def parity(wx_mode=None):
+def _replay_week(season, sched, wk, wx_mode=None):
     """The backtest knows game-day facts the live board doesn't: who actually played, the actual weather, the actual
     starting QB. Replay the last fully graded week the way the live board builds it (raw data cut back to the Saturday
     night before, roster + injury report for who's active, no forecast, depth-chart QB) and compare its projections with
     the backtest's for the same players and with the actual results. A gap here is a live input that's worse than the
     backtest assumed."""
     import subprocess, os
-    season = int(pd.read_parquet(PROC / "games.parquet", columns=["season"]).season.max())
-    sched = pd.read_parquet(RAW / "schedules" / "games.parquet")
-    sched = sched[(sched.season == season) & (sched.game_type == "REG")]
-    snaps = pd.read_parquet(RAW / "snap_counts" / f"snap_counts_{season}.parquet", columns=["game_id", "week"])
-    done = sched[sched.result.notna()]
-    full = [w for w in sorted(done.week.unique()) if set(done[done.week == w].game_id) <= set(snaps.game_id)]
-    if not full:
-        return {"status": "SKIP", "why": "no fully graded week yet"}
-    wk = int(full[-1])
     g = sched[sched.week == wk].copy()
     g["kick_utc"] = (pd.to_datetime(g.gameday + " " + g.gametime).dt.tz_localize("US/Eastern").dt.tz_convert("UTC").dt.tz_localize(None))
     sun = g[pd.to_datetime(g.gameday).dt.dayofweek == 6]
@@ -144,7 +135,7 @@ R["pdf"][[c for c in ("game_id","team","player_id","position","m_tgt","m_carry",
 """
         r = subprocess.run([sys.executable, "-c", code], cwd=root / "pipeline", capture_output=True, text=True, timeout=560)
         if r.returncode != 0:
-            return {"status": "ERROR", "week": wk, "why": r.stderr[-1500:]}
+            raise RuntimeError(f"week {wk} replay failed: {r.stderr[-1500:]}")
         live = pd.read_parquet(tmp / "live.parquet")
         shutil.copy(tmp / "pdf.parquet", OUT / "qa_parity_players.parquet")   # the live board's player list and usage, for diagnosis
         live.to_parquet(OUT / "qa_parity_live.parquet")
@@ -153,21 +144,90 @@ R["pdf"][[c for c in ("game_id","team","player_id","position","m_tgt","m_carry",
         shutil.rmtree(tmp, ignore_errors=True)
     bt = pd.read_parquet(OUT / f"proj_backtest_{season}.parquet")
     bt = bt[bt.game_id.isin(replay) & bt.actual.notna()]
-    j = bt.merge(live, on=["game_id", "player_id", "market"], how="left")
-    res = {"status": "OK", "week": wk, "games": len(replay), "built_as_of": str(T), "markets": {}}
+    j = bt.merge(live, on=["game_id", "player_id", "market"], how="left").assign(replay_week=wk)
+    return T, replay, j
+
+
+def _summ(j):
+    out = {}
     for mk in MARKETS:
         y = j[j.market == mk]
         if y.empty:
             continue
         z = y[y.live_mean.notna()]
-        res["markets"][mk] = {
-            "n": int(len(y)), "missing_live": int(y.live_mean.isna().sum()),
-            "live_vs_backtest": round(float(z.live_mean.sum() / max(1e-9, z["mean"].sum()) - 1), 4) if len(z) else None,
-            "err_backtest": round(float((z.actual - z["mean"]).abs().mean()), 3) if len(z) else None,
-            "err_live": round(float((z.actual - z.live_mean).abs().mean()), 3) if len(z) else None,
-            "over_live": round(float(np.mean(z.actual > z.live_median)), 3) if len(z) else None,
-            "under_live": round(float(np.mean(z.actual < z.live_median)), 3) if len(z) else None}
-    json.dump(res, open(OUT / "qa_parity.json", "w"), indent=1)
+        out[mk] = {"n": int(len(y)), "missing_live": int(y.live_mean.isna().sum()),
+                   "live_vs_backtest": round(float(z.live_mean.sum() / max(1e-9, z["mean"].sum()) - 1), 4) if len(z) else None,
+                   "err_backtest": round(float((z.actual - z["mean"]).abs().mean()), 3) if len(z) else None,
+                   "err_live": round(float((z.actual - z.live_mean).abs().mean()), 3) if len(z) else None,
+                   "over_live": round(float(np.mean(z.actual > z.live_median)), 3) if len(z) else None,
+                   "under_live": round(float(np.mean(z.actual < z.live_median)), 3) if len(z) else None}
+    return out
+
+
+RUSH_CAL_BOUNDS = (0.95, 1.08)
+
+
+def _carry_cal(j):
+    """Factor on live carry shares that brings live rushing volume to the backtest's scale (the rules were tested on the
+    backtest's projections). Pooled rush-attempt gap over the replayed weeks; 1.0 unless 150+ player-games."""
+    z = j[(j.market == "rush_att") & j.live_mean.notna()]
+    if len(z) < 150:
+        return 1.0, None, int(len(z))
+    gap = z.live_mean.sum() / z["mean"].sum() - 1
+    return float(np.clip(1 / (1 + gap), *RUSH_CAL_BOUNDS)), float(gap), int(len(z))
+
+
+def parity(wx_mode=None, weeks=4):
+    """Replay the last `weeks` fully graded weeks the way the live board builds them (see _replay_week); pool the gaps;
+    work out the live rushing correction and test it leave-one-week-out against actual results."""
+    season = int(pd.read_parquet(PROC / "games.parquet", columns=["season"]).season.max())
+    sched = pd.read_parquet(RAW / "schedules" / "games.parquet")
+    sched = sched[(sched.season == season) & (sched.game_type == "REG")]
+    snaps = pd.read_parquet(RAW / "snap_counts" / f"snap_counts_{season}.parquet", columns=["game_id", "week"])
+    done = sched[sched.result.notna()]
+    full = [int(w) for w in sorted(done.week.unique()) if set(done[done.week == w].game_id) <= set(snaps.game_id)]
+    if not full:
+        res = {"status": "SKIP", "why": "no fully graded week yet"}
+        json.dump(res, open(OUT / "qa_parity.json", "w"), indent=1); return res
+    parts, per_week = [], {}
+    for wk in full[-weeks:]:
+        try:
+            T, replay, j = _replay_week(season, sched, wk, wx_mode)
+        except Exception as e:
+            per_week[wk] = {"status": "ERROR", "why": str(e)[-600:]}; continue
+        parts.append(j); per_week[wk] = {"status": "OK", "games": len(replay), "built_as_of": str(T), "markets": _summ(j)}
+        print(f"  replayed week {wk}: {len(replay)} games", flush=True)
+    if not parts:
+        res = {"status": "ERROR", "why": "; ".join(v.get("why", "") for v in per_week.values())[:1500], "weeks": per_week}
+        json.dump(res, open(OUT / "qa_parity.json", "w"), indent=1, default=str); return res
+    J = pd.concat(parts); J.to_parquet(OUT / "qa_parity_rows.parquet")
+    c, gap, n = _carry_cal(J)
+    # leave one week out: fit the factor on the other weeks, apply it to this week, compare with actual results
+    loo = []
+    for wk in sorted(J.replay_week.unique()):
+        ci, _, ni = _carry_cal(J[J.replay_week != wk])
+        z = J[(J.replay_week == wk) & J.market.isin(["rush_att", "rush_yds"]) & J.live_mean.notna()]
+        for mk, y in z.groupby("market"):
+            loo.append(dict(week=int(wk), market=mk, factor=ci, n=len(y),
+                            err_raw=float((y.actual - y.live_mean).abs().mean()), err_cal=float((y.actual - ci * y.live_mean).abs().mean()),
+                            err_bt=float((y.actual - y["mean"]).abs().mean()),
+                            bias_raw=float(y.actual.sum() / y.live_mean.sum() - 1), bias_cal=float(y.actual.sum() / (ci * y.live_mean).sum() - 1),
+                            bias_bt=float(y.actual.sum() / y["mean"].sum() - 1),
+                            over_raw=float(np.mean(y.actual > y.live_median)), under_raw=float(np.mean(y.actual < y.live_median)),
+                            over_cal=float(np.mean(y.actual > ci * y.live_median)), under_cal=float(np.mean(y.actual < ci * y.live_median))))
+    L = pd.DataFrame(loo)
+    held = {}
+    for mk, y in L.groupby("market"):
+        w = y.n / y.n.sum()
+        held[mk] = {k: round(float((y[k] * w).sum()), 4) for k in ("err_raw", "err_cal", "err_bt", "bias_raw", "bias_cal", "bias_bt",
+                                                                     "over_raw", "under_raw", "over_cal", "under_cal")}
+    ok_weeks = sorted(int(k) for k, v in per_week.items() if v["status"] == "OK")
+    last = ok_weeks[-1]
+    res = {"status": "OK", "week": last, "weeks": ok_weeks, "games": per_week[last]["games"], "built_as_of": per_week[last]["built_as_of"],
+           "markets": _summ(J), "per_week": {str(k): v for k, v in per_week.items()},
+           "rush_cal": {"carry": round(c, 4), "gap": None if gap is None else round(gap, 4), "n": n, "held_out": held,
+                        "by_week": L.round(4).to_dict("records")}}
+    json.dump(res, open(OUT / "qa_parity.json", "w"), indent=1, default=str)
     return res
 
 
@@ -299,10 +359,16 @@ def check():
     if par is None or par.get("status") != "OK":
         notes.append("live-vs-backtest replay not run" + (f": {par.get('why', '')[:200]}" if par else ""))
     else:
+        c = (d.get("live_cal") or {}).get("carry", 1.0)
         for m in BET_MARKETS + ["pass_yds"]:
             v = par["markets"].get(m, {}).get("live_vs_backtest")
-            if v is not None and abs(v) > 0.03:
-                warns.append(f"{m}: built the live way, week {par['week']} projections were {v:+.1%} vs the backtest's (live inputs differ from what the rules were tested on)")
+            if v is None:
+                continue
+            adj = (1 + v) * c - 1 if m in ("rush_yds", "rush_att") else v   # what's left after the live rushing correction
+            if abs(adj) > 0.03:
+                warns.append(f"{m}: built the live way, weeks {par['weeks'][0]}-{par['weeks'][-1]} projections were {adj:+.1%} vs the backtest's"
+                             + (f" after the x{c:.3f} rushing correction" if m in ("rush_yds", "rush_att") and c != 1.0 else "")
+                             + " (live inputs differ from what the rules were tested on)")
     status = "FAIL" if fails else "WARN" if warns else "PASS"
     rep = {"status": status, "checked": now_iso(), "fails": fails, "warnings": warns, "notes": notes, "board": stats,
            "leak": {k: lk[k] for k in ("status", "cutoff", "rows_checked")} if lk else None, "projections": proj, "parity": par}
@@ -310,7 +376,11 @@ def check():
     # short report card on the board (the full report stays in out/qa_report.json)
     card = {"status": status, "checked": rep["checked"], "fails": fails, "warnings": warns, "last_week": proj.get("last_week"), "last_week_games": proj.get("last_week_games"),
             "leak": lk["status"] if lk else "not run",
-            "parity": {"week": par["week"], "m": {m: par["markets"][m]["live_vs_backtest"] for m in par["markets"]}} if par and par.get("status") == "OK" else None,
+            "parity": {"week": par["week"], "weeks": par.get("weeks", [par["week"]]), "carry": (d.get("live_cal") or {}).get("carry", 1.0),
+                       "raw": {m: par["markets"][m]["live_vs_backtest"] for m in par["markets"]},
+                       "m": {m: ((1 + v) * (d.get("live_cal") or {}).get("carry", 1.0) - 1 if m in ("rush_yds", "rush_att") else v)
+                             for m, v in ((m, par["markets"][m]["live_vs_backtest"]) for m in par["markets"]) if v is not None},
+                       "held_out": (par.get("rush_cal") or {}).get("held_out", {}).get("rush_yds")} if par and par.get("status") == "OK" else None,
             "rows": [{"m": m, **{k: proj["markets"][m]["last4"][k] for k in ("n", "over", "under", "in80")},
                       "lw_over": proj["markets"][m]["last_week"]["over"], "lw_under": proj["markets"][m]["last_week"]["under"], "lw_n": proj["markets"][m]["last_week"]["n"],
                       "mae": proj["markets"][m]["season"]["mae"], "mae_naive": proj["markets"][m]["season"]["mae_naive"]}
@@ -337,9 +407,18 @@ def check():
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
     if cmd == "parity":
-        r = parity(sys.argv[2] if len(sys.argv) > 2 else None)
-        print(f"parity week {r.get('week')} ({r.get('games')} games, built as of {r.get('built_as_of')}): {r['status']}")
+        args = sys.argv[2:]
+        nw = int(args[args.index("--weeks") + 1]) if "--weeks" in args else 4
+        r = parity("actual" if "actual" in args else None, nw)
+        print(f"parity weeks {r.get('weeks')}: {r['status']} {r.get('why', '')}")
         for m, v in r.get("markets", {}).items():
             print(f"  {m:11s} n {v['n']:4d}  live vs backtest {v['live_vs_backtest']:+.1%}  error backtest {v['err_backtest']} live {v['err_live']}  live over/under {v['over_live']:.0%}/{v['under_live']:.0%}")
+        if r.get("rush_cal"):
+            rc = r["rush_cal"]; print(f"  live carry correction x{rc['carry']} (pooled rush-attempt gap {rc['gap']}, n {rc['n']})")
+            for mk, h in rc["held_out"].items():
+                print(f"  held-out {mk}: error raw {h['err_raw']:.3f} corrected {h['err_cal']:.3f} backtest {h['err_bt']:.3f} | actual vs projection raw {h['bias_raw']:+.1%} corrected {h['bias_cal']:+.1%} backtest {h['bias_bt']:+.1%} | over/under raw {h['over_raw']:.0%}/{h['under_raw']:.0%} corrected {h['over_cal']:.0%}/{h['under_cal']:.0%}")
+            for wk, v in r["per_week"].items():
+                if v["status"] == "OK":
+                    mm = v["markets"]; print(f"  week {wk}: rush yds {mm['rush_yds']['live_vs_backtest']:+.1%}  rush att {mm['rush_att']['live_vs_backtest']:+.1%}  rec yds {mm['rec_yds']['live_vs_backtest']:+.1%}  pass yds {mm['pass_yds']['live_vs_backtest']:+.1%}")
         sys.exit(0)
     sys.exit(leak() if cmd == "leak" else check())

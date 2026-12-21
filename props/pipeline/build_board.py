@@ -166,12 +166,21 @@ def main():
     ap.add_argument("--sims", type=int, default=10000)
     ap.add_argument("--now", default=None)
     ap.add_argument("--qb", nargs="*", default=[])
+    ap.add_argument("--no-live-cal", action="store_true", help="don't apply the live rushing correction from out/qa_parity.json")
     ap.add_argument("--scn-sims", type=int, default=4000, help="simulations per 'player out' scenario (0 = none)")
     ap.add_argument("--out", nargs="*", default=[], help='players to treat as OUT (late scratches, inactives): "Ollie Gordon II" or "MIA=Ollie Gordon II"')
     ap.add_argument("--wx", default=None, help='JSON file {game_id: {"temp_f":..,"wind_mph":..,"precip":0/1}} used when Open-Meteo is unreachable')
     a = ap.parse_args()
     wx = json.load(open(a.wx)) if a.wx else None
-    R = simulate_upcoming(a.days, a.sims, a.now, dict(x.split("=", 1) for x in a.qb), wx, a.out)
+    cal = None
+    pj = OUT / "qa_parity.json"
+    if not a.no_live_cal and pj.exists():
+        par = json.load(open(pj))
+        if par.get("status") == "OK" and par.get("rush_cal"):
+            cal = {"carry": float(par["rush_cal"]["carry"]), "gap": par["rush_cal"]["gap"], "weeks": par["weeks"], "n": par["rush_cal"]["n"],
+                   "held_out": par["rush_cal"]["held_out"].get("rush_yds")}
+            print(f"live rushing correction: carry shares x{cal['carry']:.4f} (rush-attempt gap {cal['gap']} over replayed weeks {cal['weeks']})")
+    R = simulate_upcoming(a.days, a.sims, a.now, dict(x.split("=", 1) for x in a.qb), wx, a.out, live_cal=cal)
     if R is None:
         raise SystemExit("no upcoming games in window")
     up, sims, pdf, kick, fut = R["upcoming"], R["sims_by_game"], R["pdf"], R["kick"], R["fut"]
@@ -218,7 +227,7 @@ def main():
         "season": int(R["season"]), "weeks": sorted({g["week"] for g in games}),
         "data_through": str(done.gameday.max()), "calib": platt(), "trust_default": 0.5,
         "tiers": {"A": 0.06, "B": 0.03}, "kelly_cap": 0.015, "backtest": bt, "notes": R["notes"],
-        "markets": {k: v[0] for k, v in MARKETS.items()}, "games": games,
+        "markets": {k: v[0] for k, v in MARKETS.items()}, "games": games, "live_cal": cal,
     }
     apply_settings(data)
     json.dump(data, open(BOARD / "data.json", "w"), separators=(",", ":"), allow_nan=False)
