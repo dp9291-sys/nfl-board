@@ -45,6 +45,9 @@ def forecast(team_home, kickoff_utc):
             return dict(temp_f=70.0, wind_mph=0.0, precip=0.0, indoor=1.0)
         return dict(temp_f=t, wind_mph=w, precip=float(pp >= 50), indoor=0.0)
     except Exception:
+        # no forecast: a retractable roof is almost always closed from November to February, so treat it as indoors then
+        if roof == "retractable" and kickoff_utc.month in (11, 12, 1, 2):
+            return dict(temp_f=70.0, wind_mph=0.0, precip=0.0, indoor=1.0)
         return dict(temp_f=np.nan, wind_mph=np.nan, precip=np.nan, indoor=0.0 if roof == "outdoor" else np.nan)
 
 
