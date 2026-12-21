@@ -14,6 +14,7 @@ from common import PROC
 
 warnings.filterwarnings("ignore")
 TRAIN_FROM = 2019
+SHARE_CAL = False   # isotonic share calibration (fit_all): off until it passes the validation gate on its own
 
 TEAM_FEATS = ["itt", "opp_itt", "spread", "total_line", "is_home", "rest", "opp_rest", "div_game", "temp_f", "wind_mph", "precip",
               "indoor", "tm_neutral_pass_rate", "tm_proe", "tm_sec_per_play", "tm_plays", "tm_pass_att", "tm_rush_att", "tm_dropbacks",
@@ -159,6 +160,28 @@ def fit_all(feat: pd.DataFrame, tfeat: pd.DataFrame, test_season: int, plays: pd
         m2, _ = _fit(d.loc[d.season.isin(tr_seasons), feats], yy[d.season.isin(tr_seasons)], ww[d.season.isin(tr_seasons)],
                      objective=obj, n_rounds=n_r)
         res["player"][name] = (m2, feats)
+    # ---- share calibration (held-out season): each share model is fit player by player, so a team's predicted shares
+    # don't add up (carries ~1.04: rare ball-carriers over-predicted 2x, TEs 6x, lead backs 3% low). Map predicted share ->
+    # actual share by position group, then use the calibrated predictions for the dispersion fits below.
+    from sklearn.isotonic import IsotonicRegression
+    grp = df.position.replace({"FB": "RB"})
+    for stat, share, groups in ((("carry", "carry_share", ("RB", "QB", "WR", "TE")), ("tgt", "tgt_share", ("RB", "WR", "TE"))) if SHARE_CAL else ()):
+        cal = {}
+        for g in groups:
+            ix = vpred[stat].index[(grp.loc[vpred[stat].index] == g).to_numpy()]
+            y = df.loc[ix, share]; ok = y.notna()
+            if ok.sum() < 200:
+                continue
+            iso = IsotonicRegression(y_min=0.0, increasing=True, out_of_bounds="clip").fit(vpred[stat][ix][ok].clip(lower=0), y[ok])
+            xs, ys = iso.X_thresholds_, iso.y_thresholds_
+            cal[g] = [xs.tolist(), ys.tolist()]
+            vpred[stat].loc[ix] = np.interp(vpred[stat][ix].clip(lower=0), xs, ys)
+        res["disp"][f"cal_{stat}"] = cal
+    # volume the shares are measured against: summed player carries run a little above the play-by-play rush count
+    tv = df[df.season.isin(tr_seasons)].groupby(["game_id", "team"]).agg(c=("carries", "sum"), ra=("team_rush_att", "first"),
+                                                                           t=("targets", "sum"), ta=("team_targets", "first"))
+    res["disp"]["carry_pool_ratio"] = float(tv.c.sum() / tv.ra.sum())
+    res["disp"]["tgt_pool_ratio"] = float(tv.t.sum() / tv.ta.sum())
     # ---- team volume components
     for name, y in team_tasks(tf):
         tr = tf.season.isin(tr_seasons[:-1]); va = tf.season == val_season
@@ -235,6 +258,12 @@ def predict_params(res, feat: pd.DataFrame, tfeat: pd.DataFrame):
     for name, (m, feats) in res["player"].items():
         df[f"m_{name}"] = m.predict(df[feats])
     df["m_tgt"] = df.m_tgt.clip(0.0, 0.6); df["m_carry"] = df.m_carry.clip(0.0, 0.95)
+    disp = res.get("disp") or {}
+    grp = df.position.replace({"FB": "RB"})
+    for stat, key in (("m_carry", "cal_carry"), ("m_tgt", "cal_tgt")):
+        for g, (xs, ys) in (disp.get(key) or {}).items():
+            m = grp == g
+            df.loc[m, stat] = np.interp(df.loc[m, stat].to_numpy(), xs, ys)
     df["m_catch"] = df.m_catch.clip(0.2, 0.95); df["m_cmp"] = df.m_cmp.clip(0.4, 0.8)
     df["m_int"] = df.m_int.clip(0.003, 0.08); df["m_ypr"] = df.m_ypr.clip(3, 25); df["m_ypc"] = df.m_ypc.clip(0.5, 9)
     df["m_ypcomp"] = df.m_ypcomp.clip(7, 16)
