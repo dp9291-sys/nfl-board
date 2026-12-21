@@ -108,6 +108,7 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
  <div><label for="trust">Model influence: <b id="trustv"></b></label><input type="range" id="trust" min="0" max="2" step="0.1"></div>
  <div><label for="bank">Bankroll ($)</label><input type="number" id="bank" step="50" value="1000"></div>
  <div><label for="kf">Kelly fraction</label><select id="kf"><option value="0.125">1/8</option><option value="0.25" selected>1/4</option><option value="0.5">1/2</option></select></div>
+ <div><label for="capS">Exposure caps, % of bankroll: slate / game / team</label><span style="display:flex;gap:4px"><input type="number" id="capS" step="0.5" min="0.5" max="50" style="width:64px" aria-label="slate cap"><input type="number" id="capG" step="0.5" min="0.5" max="50" style="width:64px" aria-label="game cap"><input type="number" id="capT" step="0.5" min="0.5" max="50" style="width:64px" aria-label="team cap"></span></div>
  <div><label for="fMk">Market</label><select id="fMk"><option value="">All markets</option></select></div>
  <div><label for="fQ">Player</label><input id="fQ" type="search" placeholder="Search" style="width:150px"></div>
  <div class="small mut" style="max-width:340px" id="tierTxt">Tiers are provisional: <b>A</b> = EV <span id="tA"></span>+, <b>B</b> = <span id="tB"></span>–<span id="tA2"></span>.</div>
@@ -179,7 +180,7 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
 <li><b>Model chance</b> comes straight from the simulated distribution at the exact line (whole-number lines get a push chance), then calibrated with a correction fit on the backtest.</li>
 <li><b>Market chance</b> is the de-vigged consensus of every book quoting that line. Yes-only anytime-TD prices have an assumed 10% margin removed.</li>
 <li><b>Blend:</b> a logistic fit on 2023–2026 closing lines combines the model and the market on the log-odds scale; the model earns about a tenth to a fifth of the weight. "Model influence" scales the model's part: 1.0× is the tested fit, 0 is the market alone.</li>
-<li><b>Expected value</b> uses your book's actual price; a push returns the stake. Stakes are your Kelly fraction of full Kelly, capped at <span id="capTxt"></span> of bankroll, A and B tiers only. At most 6 bets per game count toward the board to limit correlated exposure.</li>
+<li><b>Expected value</b> uses your book's actual price; a push returns the stake. Stakes are your Kelly fraction of full Kelly, capped at <span id="capTxt"></span> of bankroll, A and B tiers only. At most 6 bets per game count toward the board, and stakes are capped per slate, game and team (set the caps above; defaults 5%, 2%, 2% of bankroll) because same-slate unders share game-script risk.</li>
 <li><b>Data limits:</b> injuries, starters and weather are as of the build time shown above. A late scratch is not in the numbers: check news before betting.</li>
 </ul></details>
 </div></section>
@@ -343,12 +344,24 @@ function allPriced(){const out=[];const mine=myBooks();
      if(!best[k]||ev>best[k].ev)best[k]={g,p,mk,side,line:q.line,book:q.book,title:q.title,am:side==='over'?q.over:q.under,ev,pw:side==='over'?r.po:r.pu,pl:side==='over'?r.pu:r.po,push:r.push,mf:r.mf==null?null:(side==='over'?r.mf:1-r.mf),pm:side==='over'?r.pm:1-r.pm,started}}}
    out.push(...Object.values(best))}}
  return out}
+/* exposure caps (risk layer, separate from pricing): bets are ranked by EV, then each stake is trimmed to the room left
+   under the slate (one US/Eastern calendar day), game and team caps; bets with no room left are held back. Six rushing
+   unders on one slate share game pace, weather and script risk, so they aren't six independent bets. */
+const slateOf=(g)=>new Date(g.kickoff).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+function capExposure(list){const used={s:{},g:{},t:{}},held=[];
+ for(const x of list){const sl=slateOf(x.g),s0=x.stake;
+  const room=Math.min(S.bank*S.capS-(used.s[sl]||0),S.bank*S.capG-(used.g[x.g.id]||0),S.bank*S.capT-(used.t[x.p.team]||0));
+  x.stake=Math.max(0,Math.min(s0,room));
+  x.capped=x.stake<1&&s0>=1?'held':x.stake<s0-0.5?'reduced':'';
+  if(x.capped==='held'){x.capWhy=(S.bank*S.capS-(used.s[sl]||0))<1?'slate':(S.bank*S.capG-(used.g[x.g.id]||0))<1?'game':'team';held.push(x);continue}
+  used.s[sl]=(used.s[sl]||0)+x.stake;used.g[x.g.id]=(used.g[x.g.id]||0)+x.stake;used.t[x.p.team]=(used.t[x.p.team]||0)+x.stake}
+ window.__HELD=held;return list.filter(x=>x.capped!=='held')}
 function bestBets(kind){const want=kind==='watch'?['watch']:['a','b'];
  const pr=allPriced().filter(x=>{x.tier=tierOf(x.ev,x.mk,x.side);return!x.started&&want.includes(x.tier)});
  const byKey={};for(const x of pr){const k=x.g.id+x.p.id+x.mk;if(!byKey[k]||x.ev>byKey[k].ev)byKey[k]=x}
  const list=Object.values(byKey).sort((a,b)=>b.ev-a.ev);const per={},keep=[];
  for(const x of list){per[x.g.id]=(per[x.g.id]||0)+1;if(per[x.g.id]<=MAX_PER_GAME)keep.push(x)}
- for(const x of keep)x.stake=stakeOf(x.ev,x.pw,x.pl,x.am,x.tier);return keep}
+ for(const x of keep)x.stake=stakeOf(x.ev,x.pw,x.pl,x.am,x.tier);return kind==='watch'?keep:capExposure(keep)}
 const passF=(p,mk)=>(!S.fMk||S.fMk===mk)&&(!S.fQ||norm(p.name).includes(norm(S.fQ)));
 
 /* ---------- render ---------- */
@@ -356,8 +369,8 @@ function render(){if(!D)return;renderBooks();renderQA();
  const bets=bestBets().filter(x=>passF(x.p,x.mk));const nA=bets.filter(x=>x.tier==='a').length;const watch=bestBets('watch').filter(x=>passF(x.p,x.mk));
  const loaded=Object.keys(LIVE).length;const cr=LS.get('nflprops_credits',null);
  $('#kpis').innerHTML=[[D.games.length,'games'],[D.games.reduce((s,g)=>s+g.players.length,0),'players projected'],[loaded?nA:'—','tier A bets'],[loaded?bets.length:'—','A + B bets'],[loaded?watch.length:'—','on the watch list'],[cr?Number(cr.rem).toLocaleString():'—','Odds API credits left']].map(([b,s])=>`<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
- $('#bbNote').textContent=loaded?(bets.length?`Sorted by expected value. Priced at ${[...myBooks()].map(k=>BOOKS[k]||k).join(', ')}; at most ${MAX_PER_GAME} per game.${D.rules?' Only bets that match a tested rule are listed.':''}`:(D.rules?'No bets match a tested rule at your books right now. That is normal for most of the week: the tested edge is rushing-yards unders priced close to kickoff.':'No bets clear the tier B bar at your books right now.')):'Bets appear once lines are loaded (Refresh lines above, or paste a feed).';
- $('#best').innerHTML=bets.length?`<thead><tr><th>Player</th><th>Bet</th><th>Book</th><th class="r">Model</th><th class="r">Market</th><th class="r">EV</th><th>Tier</th><th class="r">Stake</th><th></th></tr></thead><tbody>`+bets.map((x,i)=>`<tr><td><b>${esc(x.p.name)}</b><small>${esc(x.p.team)} ${esc(x.p.pos)} · ${esc(x.g.away)} @ ${esc(x.g.home)}${x.p.st?' · '+esc(x.p.st):''}</small></td><td>${esc(MK[x.mk])}<small>${esc(x.mk==='anytime_td'?(x.side==='over'?'Yes':'No'):(x.side==='over'?'Over ':'Under ')+x.line)}</small></td><td>${esc(x.title)}<small>${esc(odds(x.am))}</small></td><td class="r">${pct(x.pw)}</td><td class="r">${pct(x.mf==null?null:x.mf*(1-x.push))}</td><td class="r pos">${evf(x.ev)}</td><td><span class="tag ${x.tier}">${TAG[x.tier]}</span></td><td class="r">$${x.stake.toFixed(0)}</td><td><button data-logbest="${i}">Log</button></td></tr>`).join('')+'</tbody>':'';
+ $('#bbNote').textContent=loaded?(bets.length?`Sorted by expected value. Priced at ${[...myBooks()].map(k=>BOOKS[k]||k).join(', ')}; at most ${MAX_PER_GAME} per game.${D.rules?' Only bets that match a tested rule are listed.':''} Stakes capped at ${+(S.capS*100).toFixed(1)}% of bankroll per slate, ${+(S.capG*100).toFixed(1)}% per game, ${+(S.capT*100).toFixed(1)}% per team${bets.some(x=>x.capped==='reduced')?' (trimmed stakes are marked)':''}.${(window.__HELD||[]).length?` ${window.__HELD.length} more held back by the caps: ${window.__HELD.slice(0,6).map(x=>x.p.name+' ('+x.capWhy+')').join(', ')}${window.__HELD.length>6?'…':''}.`:''}`:(D.rules?'No bets match a tested rule at your books right now. That is normal for most of the week: the tested edge is rushing-yards unders priced close to kickoff.':'No bets clear the tier B bar at your books right now.')):'Bets appear once lines are loaded (Refresh lines above, or paste a feed).';
+ $('#best').innerHTML=bets.length?`<thead><tr><th>Player</th><th>Bet</th><th>Book</th><th class="r">Model</th><th class="r">Market</th><th class="r">EV</th><th>Tier</th><th class="r">Stake</th><th></th></tr></thead><tbody>`+bets.map((x,i)=>`<tr><td><b>${esc(x.p.name)}</b><small>${esc(x.p.team)} ${esc(x.p.pos)} · ${esc(x.g.away)} @ ${esc(x.g.home)}${x.p.st?' · '+esc(x.p.st):''}</small></td><td>${esc(MK[x.mk])}<small>${esc(x.mk==='anytime_td'?(x.side==='over'?'Yes':'No'):(x.side==='over'?'Over ':'Under ')+x.line)}</small></td><td>${esc(x.title)}<small>${esc(odds(x.am))}</small></td><td class="r">${pct(x.pw)}</td><td class="r">${pct(x.mf==null?null:x.mf*(1-x.push))}</td><td class="r pos">${evf(x.ev)}</td><td><span class="tag ${x.tier}">${TAG[x.tier]}</span></td><td class="r">$${x.stake.toFixed(0)}${x.capped==='reduced'?'<small>capped</small>':''}</td><td><button data-logbest="${i}">Log</button></td></tr>`).join('')+'</tbody>':'';
  window.__BEST=bets;window.__WATCH=watch;$('#watchN').textContent=loaded?`(${watch.length})`:'';
  $('#watch').innerHTML=watch.length?`<thead><tr><th>Player</th><th>Bet</th><th>Book</th><th class="r">Model</th><th class="r">EV</th><th></th></tr></thead><tbody>`+watch.map((x,i)=>`<tr><td><b>${esc(x.p.name)}</b><small>${esc(x.p.team)} ${esc(x.p.pos)} · ${esc(x.g.away)} @ ${esc(x.g.home)}</small></td><td>${esc(MK[x.mk])}<small>Under ${esc(x.line)}</small></td><td>${esc(x.title)}<small>${esc(odds(x.am))}</small></td><td class="r">${pct(x.pw)}</td><td class="r">${evf(x.ev)}</td><td><button data-logwatch="${i}">Log</button></td></tr>`).join('')+'</tbody>':'';
  $('#board').innerHTML=D.games.map(g=>gameHTML(g)).join('');
@@ -492,7 +505,7 @@ function renderQA(){const Q=D&&D.qa,box=$('#qaBox');if(!Q){box.style.display='no
  $('#qaLine').innerHTML=`<b style="color:${Q.status==='PASS'?'var(--turf)':Q.status==='WARN'?'light-dark(#9a6200,#f0b44c)':'var(--red)'}">${esc(Q.status==='PASS'?'✓':Q.status==='WARN'?'!':'✗')}</b> Checked ${esc(when)}: ${esc(word)}. Tap for the report card.`;
  const nm={rush_yds:'Rushing yds',rec_yds:'Receiving yds',receptions:'Receptions',pass_yds:'Passing yds'};
  $('#qaBody').innerHTML=(Q.fails.length?`<p><b>Failed:</b> ${Q.fails.map(esc).join('; ')}</p>`:'')+(Q.warnings.length?`<p><b>Warnings:</b> ${Q.warnings.map(esc).join('; ')}</p>`:'')
-  +`<p>Every refresh must pass: board integrity (one QB and kicker per team, no Out players, injury tags match the official report, valid distributions, right PIN lock), and a leak test (features rebuilt without recent games must not change: ${esc(Q.leak)}). Projections are graded against actual results; drift is flagged here. The last column replays finished weeks the way this board is built (roster and injury report, no game-day inactives, forecast weather) and compares with the backtest the rules were tested on.${Q.parity&&Q.parity.carry&&Q.parity.carry!==1?` Built on Saturday, the board can't know game-day scratches, so live carries come out low; they're scaled ×${Number(Q.parity.carry).toFixed(3)} back to the backtest's scale (fit on these weeks${Q.parity.held_out?`; on weeks it wasn't fit on, rushing yards went ${pc(Q.parity.held_out.over_raw)} over / ${pc(Q.parity.held_out.under_raw)} under the median before the correction and ${pc(Q.parity.held_out.over_cal)} / ${pc(Q.parity.held_out.under_cal)} after`:''}). The rushing rows show what's left after it.`:''}</p>`
+  +`<p>Every refresh must pass: board integrity (one QB and kicker per team, no Out players, injury tags match the official report, valid distributions, right PIN lock), a leak test (features rebuilt without recent games must not change: ${esc(Q.leak)})${Q.simulator&&Q.simulator.games?`, and simulator checks (in ${esc(Q.simulator.games)} games × ${esc(Q.simulator.sims)} simulations teammates never exceeded the team's targets or carries; removing a lead back kept team carries within ${esc((100*(Q.simulator.injury_max_team_carry_change||0)).toFixed(1))}%)`:''}. Projections are graded against actual results; drift is flagged here. The last column replays finished weeks the way this board is built (roster and injury report, no game-day inactives, forecast weather) and compares with the backtest the rules were tested on.${Q.parity&&Q.parity.carry&&Q.parity.carry!==1?` Built on Saturday, the board can't know game-day scratches, so live carries come out low; they're scaled ×${Number(Q.parity.carry).toFixed(3)} back to the backtest's scale (fit on these weeks${Q.parity.held_out?`; on weeks it wasn't fit on, rushing yards went ${pc(Q.parity.held_out.over_raw)} over / ${pc(Q.parity.held_out.under_raw)} under the median before the correction and ${pc(Q.parity.held_out.over_cal)} / ${pc(Q.parity.held_out.under_cal)} after`:''}). The rushing rows show what's left after it.`:''}</p>`
   +(Q.rows&&Q.rows.length?`<table class="stack"><thead><tr><th>Market</th><th>Week ${esc(Q.last_week)}${Q.last_week_games!=null?` (${esc(Q.last_week_games)} games graded so far)`:''}: over / under median</th><th>Last 4 weeks: over / under</th><th>Inside 80% range</th><th>Season error vs 4-game avg</th>${Q.parity?`<th>Built live way vs backtest (wk ${esc((Q.parity.weeks||[Q.parity.week])[0])}–${esc((Q.parity.weeks||[Q.parity.week]).slice(-1)[0])})</th>`:''}</tr></thead><tbody>${Q.rows.map(r=>`<tr><td>${esc(nm[r.m]||r.m)}</td><td>${pc(r.lw_over)} / ${pc(r.lw_under)} <span class="mut">(${r.lw_n})</span></td><td>${pc(r.over)} / ${pc(r.under)} <span class="mut">(${r.n})</span></td><td>${pc(r.in80)}</td><td>${esc(r.mae)} vs ${esc(r.mae_naive)}</td>${Q.parity?`<td>${Q.parity.m[r.m]==null?'–':(Q.parity.m[r.m]>0?'+':'')+(100*Q.parity.m[r.m]).toFixed(1)+'%'}</td>`:''}</tr>`).join('')}</tbody></table><p class="small mut">An unbiased model lands near 50/50 over the median (ties at the median count as neither) and about 80% inside its 80% range. One week swings a lot; the 4-week column is the one to watch.</p>`:'')}
 function renderEdge(){const E=D.edge;if(!E)return;
  $('#tierTxt').innerHTML='Tested rules: <b>A</b> = rushing-yards under at EV 4–10%, <b>B</b> = rushing-yards under at EV 2–4%. Everything else is a pass; receiving-yards and receptions unders are on the watch list.';
@@ -503,7 +516,7 @@ function renderEdge(){const E=D.edge;if(!E)return;
  $('#edgeStress').textContent=E.stress||''}
 /* ---------- settings ---------- */
 function saveSettings(){LS.set('nflprops_set',S)}
-function readCtl(){S={...S,trust:+$('#trust').value,bank:+$('#bank').value||1000,kf:+$('#kf').value,fMk:$('#fMk').value,fQ:$('#fQ').value.trim()};$('#trustv').textContent=D.blend?(+S.trust).toFixed(1)+'×'+(Math.abs(S.trust-1)<.001?' (tested)':''):(+S.trust).toFixed(2)+(Math.abs(S.trust-D.trust_default)<.001?' (untested default)':'')}
+function readCtl(){const pc=(id,d)=>{const v=+$(id).value;return v>0?Math.min(v,50)/100:d};S={...S,trust:+$('#trust').value,bank:+$('#bank').value||1000,kf:+$('#kf').value,fMk:$('#fMk').value,fQ:$('#fQ').value.trim(),capS:pc('#capS',.05),capG:pc('#capG',.02),capT:pc('#capT',.02)};$('#trustv').textContent=D.blend?(+S.trust).toFixed(1)+'×'+(Math.abs(S.trust-1)<.001?' (tested)':''):(+S.trust).toFixed(2)+(Math.abs(S.trust-D.trust_default)<.001?' (untested default)':'')}
 
 /* ---------- events ---------- */
 $('#board').addEventListener('toggle',e=>{const d=e.target;if(!d.matches||!d.matches('details.g'))return;const id=d.dataset.id;
@@ -524,7 +537,7 @@ $('#opaste').addEventListener('paste',()=>setTimeout(()=>{const v=$('#opaste').v
 $('#opaste').addEventListener('change',()=>{const v=$('#opaste').value.trim();if(v)loadText(v,'paste')});
 $('#ofile').addEventListener('change',async e=>{for(const f of e.target.files)loadText(await f.text(),f.name);e.target.value=''});
 $('#mbList').addEventListener('change',e=>{const k=e.target.dataset.bk;if(!k)return;const m=myBooks();e.target.checked?m.add(k):m.delete(k);MYB=[...m];LS.set('nflprops_books',MYB);render()});
-for(const id of['trust','bank','kf','fMk'])$('#'+id).addEventListener('input',()=>{readCtl();render();calcRun()});
+for(const id of['trust','bank','kf','fMk','capS','capG','capT'])$('#'+id).addEventListener('input',()=>{readCtl();render();calcRun()});
 $('#fQ').addEventListener('input',()=>{readCtl();clearTimeout(window.__fq);window.__fq=setTimeout(render,200)});
 $('#log').addEventListener('change',e=>{const tr=e.target.closest('tr[data-b]');if(!tr)return;const b={...BETS.find(x=>x.id===tr.dataset.b)};b[e.target.dataset.bf]=e.target.value;saveBet(b)});
 $('#log').addEventListener('click',e=>{const id=e.target.closest('[data-bdel]')?.dataset.bdel;if(id)delBet(id)});
@@ -618,9 +631,9 @@ async function boot(){let j;try{j=await (await fetch('data.json',{cache:'no-cach
  D=j.enc?await unlock(j):j;
  ODDS2MK=Object.fromEntries(Object.entries(D.markets).map(([k,v])=>[v,k]));
  for(const g of D.games){g._base=g.players;const ix={};for(const p of g.players.concat(Object.values(g.scn||{}).flatMap(c=>c.p)))for(const n of(p.alt||[norm(p.name)]).concat([norm(p.name)]))if(!ix[n])ix[n]=p;INDEX[g.id]=ix}
- S=Object.assign({trust:D.trust_default,bank:1000,kf:.25,fMk:'',fQ:''},LS.get('nflprops_set',{}));
+ S=Object.assign({trust:D.trust_default,bank:1000,kf:.25,fMk:'',fQ:'',capS:(D.exposure||{}).slate||0.05,capG:(D.exposure||{}).game||0.02,capT:(D.exposure||{}).team||0.02},LS.get('nflprops_set',{}));
  if(D.blend&&S.v!==2){S.v=2;S.trust=1}
- $('#trust').value=S.trust;$('#bank').value=S.bank;$('#kf').value=S.kf;
+ $('#trust').value=S.trust;$('#bank').value=S.bank;$('#kf').value=S.kf;$('#capS').value=+(S.capS*100).toFixed(1);$('#capG').value=+(S.capG*100).toFixed(1);$('#capT').value=+(S.capT*100).toFixed(1);
  $('#fMk').innerHTML='<option value="">All markets</option>'+Object.entries(MK).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('#fMk').value=S.fMk||'';$('#fQ').value=S.fQ||'';
  $('#tA').textContent=$('#tA2').textContent=Math.round(D.tiers.A*100)+'%';$('#tB').textContent=Math.round(D.tiers.B*100)+'%';$('#capTxt').textContent=(D.kelly_cap*100).toFixed(1)+'%';
  readCtl();MYB=LS.get('nflprops_books',null);renderEdge();
