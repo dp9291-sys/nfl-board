@@ -76,6 +76,7 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
 <h1 id="title">Props board loading…</h1>
 <p id="sub">Every player's stat line comes from 10,000 simulated games: drives and scoring tied to the betting total, pass and run volume that reacts to the game script, usage re-split for teammates who are out, opponent-adjusted EPA and weather. Each posted line is priced from that full distribution, blended with the de-vigged market.</p>
 <div class="kpis" id="kpis"></div>
+<details class="note" id="qaBox" style="display:none;margin:8px 0"><summary id="qaLine"></summary><div id="qaBody" style="margin-top:6px"></div></details>
 </div></header>
 
 <main>
@@ -337,7 +338,7 @@ function bestBets(kind){const want=kind==='watch'?['watch']:['a','b'];
 const passF=(p,mk)=>(!S.fMk||S.fMk===mk)&&(!S.fQ||norm(p.name).includes(norm(S.fQ)));
 
 /* ---------- render ---------- */
-function render(){if(!D)return;renderBooks();
+function render(){if(!D)return;renderBooks();renderQA();
  const bets=bestBets().filter(x=>passF(x.p,x.mk));const nA=bets.filter(x=>x.tier==='a').length;const watch=bestBets('watch').filter(x=>passF(x.p,x.mk));
  const loaded=Object.keys(LIVE).length;const cr=LS.get('nflprops_credits',null);
  $('#kpis').innerHTML=[[D.games.length,'games'],[D.games.reduce((s,g)=>s+g.players.length,0),'players projected'],[loaded?nA:'—','tier A bets'],[loaded?bets.length:'—','A + B bets'],[loaded?watch.length:'—','on the watch list'],[cr?Number(cr.rem).toLocaleString():'—','Odds API credits left']].map(([b,s])=>`<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
@@ -470,6 +471,15 @@ async function hDownload(){const all=await HDB.all();const snaps={};for(const[k,
 function renderBT(){const b=D.backtest||[];if(!b.length){$('#bt').innerHTML='';return}
  $('#bt').innerHTML=`<thead><tr><th>Market</th><th class="r">Projections</th><th class="r">Miss: model</th><th class="r">Miss: baseline</th><th class="r">Smaller miss</th><th class="r">Brier skill</th></tr></thead><tbody>`+b.map(r=>`<tr><td>${esc(r.market)}</td><td class="r">${(+r.n).toLocaleString()}</td><td class="r">${esc(r.mae_model)}</td><td class="r">${esc(r.mae_naive)}</td><td class="r pos">${esc(r.mae_improve_pct)}%</td><td class="r">${(+r.brier_skill).toFixed(3)}</td></tr>`).join('')+'</tbody>'}
 
+/* report card from the automatic checks every refresh must pass (pipeline/qa_gate.py) */
+function renderQA(){const Q=D&&D.qa,box=$('#qaBox');if(!Q){box.style.display='none';return}box.style.display='';
+ const when=new Date(Q.checked).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}),pc=(x)=>Math.round(100*x)+'%';
+ const word={PASS:'all checks passed',WARN:`passed with ${Q.warnings.length} warning${Q.warnings.length>1?'s':''}`,FAIL:'checks FAILED'}[Q.status]||Q.status;
+ $('#qaLine').innerHTML=`<b style="color:${Q.status==='PASS'?'var(--turf)':Q.status==='WARN'?'light-dark(#9a6200,#f0b44c)':'var(--red)'}">${esc(Q.status==='PASS'?'✓':Q.status==='WARN'?'!':'✗')}</b> Checked ${esc(when)}: ${esc(word)}. Tap for the report card.`;
+ const nm={rush_yds:'Rushing yds',rec_yds:'Receiving yds',receptions:'Receptions',pass_yds:'Passing yds'};
+ $('#qaBody').innerHTML=(Q.fails.length?`<p><b>Failed:</b> ${Q.fails.map(esc).join('; ')}</p>`:'')+(Q.warnings.length?`<p><b>Warnings:</b> ${Q.warnings.map(esc).join('; ')}</p>`:'')
+  +`<p>Every refresh must pass: board integrity (one QB and kicker per team, no Out players, injury tags match the official report, valid distributions, right PIN lock), and a leak test (features rebuilt without recent games must not change: ${esc(Q.leak)}). Projections are graded against actual results; drift is flagged here.</p>`
+  +(Q.rows&&Q.rows.length?`<table class="stack"><thead><tr><th>Market</th><th>Week ${esc(Q.last_week)}${Q.last_week_games!=null?` (${esc(Q.last_week_games)} games graded so far)`:''}: over / under median</th><th>Last 4 weeks: over / under</th><th>Inside 80% range</th><th>Season error vs 4-game avg</th></tr></thead><tbody>${Q.rows.map(r=>`<tr><td>${esc(nm[r.m]||r.m)}</td><td>${pc(r.lw_over)} / ${pc(r.lw_under)} <span class="mut">(${r.lw_n})</span></td><td>${pc(r.over)} / ${pc(r.under)} <span class="mut">(${r.n})</span></td><td>${pc(r.in80)}</td><td>${esc(r.mae)} vs ${esc(r.mae_naive)}</td></tr>`).join('')}</tbody></table><p class="small mut">An unbiased model lands near 50/50 over the median (ties at the median count as neither) and about 80% inside its 80% range. One week swings a lot; the 4-week column is the one to watch.</p>`:'')}
 function renderEdge(){const E=D.edge;if(!E)return;
  $('#tierTxt').innerHTML='Tested rules: <b>A</b> = rushing-yards under at EV 4–10%, <b>B</b> = rushing-yards under at EV 2–4%. Everything else is a pass; receiving-yards and receptions unders are on the watch list.';
  $('#edgeTxt').textContent=E.source;

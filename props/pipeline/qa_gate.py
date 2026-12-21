@@ -1,0 +1,228 @@
+"""Automatic QA gate for every board refresh. Two commands, each well under 10 minutes:
+
+  python pipeline/qa_gate.py leak     # truncation leak test -> out/qa_leak.json            (exit 1 on a leak)
+  python pipeline/qa_gate.py check    # board integrity + projections vs results -> out/qa_report.json,
+                                      # report card written into board/data.json (+ re-encrypted)   (exit 1 on any FAIL)
+
+FAIL blocks the update (the boards keep their previous data). WARN is reported on the board and in the run report.
+Run `leak` after features.py and `check` after build_board.py."""
+import json, pathlib, shutil, sys, tempfile, warnings
+from datetime import datetime, timezone
+
+warnings.filterwarnings("ignore")
+import numpy as np
+import pandas as pd
+
+from common import OUT, PROC, RAW, ROOT
+
+BOARD = ROOT / "board"
+MARKETS = ["pass_yds", "pass_att", "pass_cmp", "pass_tds", "pass_int", "rush_yds", "rush_att", "receptions", "rec_yds", "anytime_td", "kick_pts"]
+BET_MARKETS = ["rush_yds", "rec_yds", "receptions"]      # the markets the board's rules and watch list use
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ---------------------------------------------------------------- leak test
+def leak():
+    """Rebuild player and team features twice, once from all data and once from data before a cutoff 3 weeks before
+    the latest completed game. Every feature of every row before the cutoff must be identical: any difference means a
+    feature used information from after the game (the Dec 2026 leak inflated tier A from +10.1% to +13.2%)."""
+    import features
+    games = pd.read_parquet(PROC / "games.parquet")
+    played = pd.read_parquet(PROC / "player_games.parquet", columns=["kickoff"]).kickoff   # completed games only
+    cut = played.max() - pd.Timedelta(days=21)
+    res = {"ran": now_iso(), "cutoff": str(cut)}
+    with tempfile.TemporaryDirectory() as tmp:
+        out = {}
+        for tag, cutoff in (("full", None), ("trunc", cut)):
+            d = pathlib.Path(tmp) / tag; d.mkdir()
+            for f in ["player_games", "team_games", "plays", "activity", "games"]:
+                df = pd.read_parquet(PROC / f"{f}.parquet")
+                if cutoff is not None:
+                    if "kickoff" in df:
+                        df = df[df.kickoff < cutoff]
+                    else:
+                        df = df[df.game_id.isin(set(games[games.kickoff < cutoff].game_id))]
+                df.to_parquet(d / f"{f}.parquet")
+            features.PROC = d
+            out[tag] = features.build()
+        features.PROC = PROC
+    bad = []
+    for i, key in ((0, ["game_id", "player_id"]), (1, ["game_id", "team"])):
+        a, b = out["full"][i], out["trunc"][i]
+        a = a[a.kickoff < cut].set_index(key).sort_index(); b = b.set_index(key).sort_index()
+        idx = a.index.intersection(b.index)
+        if len(idx) < 0.95 * len(b):
+            bad.append({"table": "player" if i == 0 else "team", "column": "(rows)", "rows": int(len(b) - len(idx))})
+        for c in b.columns:
+            if c not in a.columns or not pd.api.types.is_numeric_dtype(b[c]):
+                continue
+            x, y = a.loc[idx, c].astype(float).to_numpy(), b.loc[idx, c].astype(float).to_numpy()
+            diff = ~(np.isclose(x, y, rtol=1e-6, atol=1e-9) | (np.isnan(x) & np.isnan(y)))
+            if diff.any():
+                bad.append({"table": "player" if i == 0 else "team", "column": c, "rows": int(diff.sum())})
+    res.update(status="PASS" if not bad else "FAIL", changed=bad, rows_checked=int((out["trunc"][0].kickoff < cut).sum()))
+    OUT.mkdir(parents=True, exist_ok=True)
+    json.dump(res, open(OUT / "qa_leak.json", "w"), indent=1)
+    print(f"leak test {res['status']}: {len(bad)} feature columns change when data after {cut:%Y-%m-%d} is removed")
+    for b in bad[:20]:
+        print("  ", b)
+    return 0 if not bad else 1
+
+
+# ---------------------------------------------------------------- board integrity
+def board_checks(d, enc, lock):
+    fails, notes = [], []
+    games = d.get("games", [])
+    players = [p for g in games for p in g["players"]]
+    if not games or len(players) < 100:
+        fails.append(f"board has {len(games)} games and {len(players)} players (need 1+ and 100+)")
+    now = pd.Timestamp.now(tz="UTC")
+    for g in games:
+        gid = g["id"]
+        ids = [p["id"] for p in g["players"]]
+        if len(ids) != len(set(ids)):
+            fails.append(f"{gid}: a player is listed twice")
+        for t in (g["home"], g["away"]):
+            tp = [p for p in g["players"] if p["team"] == t]
+            nqb, nk = sum(p["pos"] == "QB" for p in tp), sum(p["pos"] == "K" for p in tp)
+            if tp and nqb != 1:
+                fails.append(f"{gid} {t}: {nqb} QBs (need exactly 1)")
+            if nk > 1:
+                fails.append(f"{gid} {t}: {nk} kickers")
+        for p in g["players"]:
+            if p.get("st") in ("Out", "Doubtful"):
+                fails.append(f"{gid}: {p['name']} is {p['st']} but on the board")
+            for m, v in p["mk"].items():
+                s = v.get("s") or []
+                if not s or any(x < 0 or x > 10000 for x in s) or any(b > a for a, b in zip(s, s[1:])) or v["m"] < 0:
+                    fails.append(f"{gid}: {p['name']} {m} has a broken distribution"); break
+        for oid, sc in (g.get("scn") or {}).items():
+            if sc["pos"] == "QB" or any(q["team"] != sc["team"] for q in sc["p"]):
+                fails.append(f"{gid}: bad 'player out' scenario for {sc['name']}")
+        if pd.Timestamp(g["kickoff"]) < now - pd.Timedelta(hours=4):
+            notes.append(f"{gid} kicked off more than 4 hours before this check")
+    # injury tags must match the official report for each game's week (Questionable players on the board)
+    try:
+        inj = pd.read_parquet(RAW / "injuries" / f"injuries_{d['season']}.parquet")
+        for g in games:
+            wk = int(g["id"].split("_")[1])
+            q = set(inj[(inj.week == wk) & (inj.report_status == "Questionable")].gsis_id)
+            on = {p["id"] for p in g["players"]}
+            tagged = {p["id"] for p in g["players"] if p.get("st") == "Questionable"}
+            if (q & on) != tagged:
+                fails.append(f"{g['id']}: Questionable tags don't match the official report ({len(q & on)} on the report, {len(tagged)} tagged)")
+    except FileNotFoundError:
+        notes.append("no injury file to check tags against")
+    # encrypted copy: right lock, no readable names, sane size
+    if set(enc) != {"lock", "enc"}:
+        fails.append("data.enc.json is not an encrypted board file")
+    elif lock is not None and enc["lock"] != {k: lock[k] for k in ("iter", "salt", "iv", "priv")}:
+        fails.append("data.enc.json is not locked with board/lock.json (the ATS board's PIN)")
+    raw = json.dumps(enc)
+    names = {p["name"] for g in games for p in g["players"] + [q for sc in (g.get("scn") or {}).values() for q in sc["p"]]}
+    if any(n and n in raw for n in names):
+        fails.append("player names readable in the encrypted file")
+    mb = len(raw) / 1e6
+    if mb > 5:
+        fails.append(f"encrypted board is {mb:.1f} MB (limit 5 MB)")
+    if not d.get("blend") or not d.get("rules"):
+        fails.append("tested settings (blend, rules) missing from the board")
+    stats = {"games": len(games), "players": len(players), "scenarios": sum(len(g.get("scn") or {}) for g in games),
+             "questionable": sum(p.get("st") == "Questionable" for p in players), "enc_mb": round(mb, 2)}
+    return fails, notes, stats
+
+
+# ---------------------------------------------------------------- projections vs results
+def grade(x):
+    over, under = float(np.mean(x.actual > x["median"])), float(np.mean(x.actual < x["median"]))
+    return {"n": int(len(x)), "over": round(over, 3), "under": round(under, 3),
+            "in80": round(float(np.mean((x.actual >= x.q10) & (x.actual <= x.q90))), 3),
+            "mae": round(float((x.actual - x["mean"]).abs().mean()), 2),
+            "mae_naive": round(float((x.actual - x.naive).abs().mean()), 2) if x.naive.notna().any() else None,
+            "bias": round(float((x.actual - x["mean"]).mean()), 2)}
+
+
+def projection_checks(season):
+    f = OUT / f"proj_backtest_{season}.parquet"
+    if not f.exists():
+        return [f"no projection backtest for {season} (run backtest_proj.py first)"], [], {}
+    p = pd.read_parquet(f)
+    p = p[p.actual.notna()]
+    if p.empty:
+        return [], ["no completed games this season yet"], {}
+    last = int(p.week.max())
+    fails, warns, out = [], [], {"last_week": last, "last_week_games": int(p[p.week == last].game_id.nunique()), "markets": {}}
+    worse = []
+    for m in MARKETS:
+        x = p[p.market == m]
+        if x.empty:
+            continue
+        r = {"last_week": grade(x[x.week == last]), "last4": grade(x[x.week > last - 4]), "season": grade(x)}
+        out["markets"][m] = r
+        s, l4 = r["season"], r["last4"]
+        if s["mae_naive"] and s["mae"] > s["mae_naive"]:
+            worse.append(m)
+        if m in BET_MARKETS or m == "pass_yds":
+            if l4["n"] >= 150 and abs(l4["over"] - l4["under"]) > 0.12:
+                warns.append(f"{m}: last 4 weeks {l4['over']:.0%} over / {l4['under']:.0%} under the projected median (drift)")
+            if l4["n"] >= 150 and not 0.72 <= l4["in80"] <= 0.88:
+                warns.append(f"{m}: last 4 weeks {l4['in80']:.0%} of results inside the 80% range (should be about 80%)")
+            if l4["mae_naive"] and l4["mae"] > l4["mae_naive"]:
+                warns.append(f"{m}: last 4 weeks less accurate than a 4-game average ({l4['mae']} vs {l4['mae_naive']})")
+    if len(worse) >= 3:
+        fails.append(f"season to date the model is less accurate than a 4-game average in {len(worse)} markets ({', '.join(worse)})")
+    return fails, warns, out
+
+
+# ---------------------------------------------------------------- check command
+def check():
+    from build_board import encrypt
+    d = json.load(open(BOARD / "data.json"))
+    enc = json.load(open(BOARD / "data.enc.json"))
+    lock = json.load(open(BOARD / "lock.json")) if (BOARD / "lock.json").exists() else None
+    fails, notes, stats = board_checks(d, enc, lock)
+    lk = json.load(open(OUT / "qa_leak.json")) if (OUT / "qa_leak.json").exists() else None
+    if lk is None:
+        fails.append("leak test not run (python pipeline/qa_gate.py leak)")
+    elif lk["status"] != "PASS":
+        fails.append("leak test failed: " + ", ".join(f"{b['table']}.{b['column']}" for b in lk["changed"][:8]))
+    elif pd.Timestamp(lk["ran"]) < pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=12):
+        fails.append("leak test result is older than this build (run it again)")
+    pf, warns, proj = projection_checks(d["season"])
+    fails += pf
+    status = "FAIL" if fails else "WARN" if warns else "PASS"
+    rep = {"status": status, "checked": now_iso(), "fails": fails, "warnings": warns, "notes": notes, "board": stats,
+           "leak": {k: lk[k] for k in ("status", "cutoff", "rows_checked")} if lk else None, "projections": proj}
+    json.dump(rep, open(OUT / "qa_report.json", "w"), indent=1)
+    # short report card on the board (the full report stays in out/qa_report.json)
+    card = {"status": status, "checked": rep["checked"], "fails": fails, "warnings": warns, "last_week": proj.get("last_week"), "last_week_games": proj.get("last_week_games"),
+            "leak": lk["status"] if lk else "not run",
+            "rows": [{"m": m, **{k: proj["markets"][m]["last4"][k] for k in ("n", "over", "under", "in80")},
+                      "lw_over": proj["markets"][m]["last_week"]["over"], "lw_under": proj["markets"][m]["last_week"]["under"], "lw_n": proj["markets"][m]["last_week"]["n"],
+                      "mae": proj["markets"][m]["season"]["mae"], "mae_naive": proj["markets"][m]["season"]["mae_naive"]}
+                     for m in BET_MARKETS + ["pass_yds"] if m in proj.get("markets", {})]}
+    d["qa"] = card
+    json.dump(d, open(BOARD / "data.json", "w"), separators=(",", ":"), allow_nan=False)
+    if lock is not None:
+        json.dump(encrypt(d, lock), open(BOARD / "data.enc.json", "w"), separators=(",", ":"))
+    print(f"QA {status}: {stats}")
+    for f in fails:
+        print("  FAIL", f)
+    for w in warns:
+        print("  WARN", w)
+    for n in notes:
+        print("  note", n)
+    if proj.get("markets"):
+        print(f"  projections vs results (week {proj['last_week']} / last 4 weeks):")
+        for r in card["rows"]:
+            print(f"    {r['m']:11s} last week {r['lw_over']:.0%} over {r['lw_under']:.0%} under (n {r['lw_n']}); "
+                  f"last 4 {r['over']:.0%} over {r['under']:.0%} under, {r['in80']:.0%} in 80% range; season error {r['mae']} vs {r['mae_naive']} baseline")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
+    sys.exit(leak() if cmd == "leak" else check())
