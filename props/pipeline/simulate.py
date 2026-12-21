@@ -169,9 +169,13 @@ def simulate_game(team_rows: pd.DataFrame, players: pd.DataFrame, kickers: pd.Da
         ppos = ["RB" if p.position in ("RB", "FB") else p.position for p in prow]
         t_idx = [j for j, p in enumerate(prow) if ppos[j] in ("WR", "TE", "RB") and p.m_tgt > 0]
         c_idx = [j for j, p in enumerate(prow) if p.m_carry > 0.003]
-        TGJ, TPOOL = _alloc(rng, TGT, [prow[j].m_tgt for j in t_idx], disp["kappa_tgt_wrte"], N)
+        # each role keeps its own fitted spread: the main group (WR/TE for targets, RBs for carries) splits what's left
+        # jointly; the others (RB targets, QB and WR/TE carries) are drawn first from the same pool with their own spread
+        TGJ, TPOOL = _alloc(rng, TGT, [prow[j].m_tgt for j in t_idx], disp["kappa_tgt_wrte"], N,
+                            solo={k: disp["kappa_tgt_rb"] for k, j in enumerate(t_idx) if ppos[j] == "RB"})
         CRJ, CPOOL = _alloc(rng, RA, [prow[j].m_carry for j in c_idx], disp.get("kappa_carry_rb", 20.0), N,
-                            solo={k: disp.get("kappa_carry_qb", 20.0) for k, j in enumerate(c_idx) if ppos[j] == "QB"})
+                            solo={k: disp.get(f"kappa_carry_{'qb' if ppos[j] == 'QB' else 'wr'}", 20.0)
+                                  for k, j in enumerate(c_idx) if ppos[j] != "RB"})
         out["__team__"][t].update(target_pool=TPOOL, carry_pool=CPOOL)
         t_col = {j: k for k, j in enumerate(t_idx)}; c_col = {j: k for k, j in enumerate(c_idx)}
         # touchdown allocation weights
