@@ -15,7 +15,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const NG = JSON.parse(fs.readFileSync(path.join(HERE, 'data_plain.json'), 'utf8')).games.length;
 const IX = JSON.parse(fs.readFileSync(path.join(HERE, 'inj_expect.json'), 'utf8'));
 
-let FAIL_EV = null, START_EV = null;   // test switches: one event the API no longer has, one game that has kicked off
+let FAIL_EV = null, CLOCK = NOW;   // test switches: one event the API no longer has; the page's clock (moved past a kickoff)
 
 function makeDom(url, dataFile, fetchLog) {
   return new JSDOM(html, {
@@ -24,7 +24,7 @@ function makeDom(url, dataFile, fetchLog) {
       Object.defineProperty(w, 'crypto', { value: webcrypto, configurable: true });
       w.indexedDB = indexedDB; w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
       w.URL.createObjectURL = () => 'blob:x';
-      const RealDate = w.Date; w.Date.now = () => NOW;
+      const RealDate = w.Date; w.Date.now = () => CLOCK;
       w.HTMLAnchorElement.prototype.click = function () { w.__downloads = (w.__downloads || 0) + 1; };
       w.fetch = async (u) => {
         u = String(u); fetchLog.push(u);
@@ -35,7 +35,7 @@ function makeDom(url, dataFile, fetchLog) {
         if (u.includes('site.api.espn.com') && u.includes('/injuries')) return res(F('espn_inj.json'));
         if (u.includes('/historical/') && u.includes('/events?')) return res(JSON.stringify({ timestamp: '2025-09-04T23:30:00Z', data: [{ id: 'h1', home_team: 'Philadelphia Eagles', away_team: 'Dallas Cowboys', commence_time: '2025-09-05T00:20:00Z' }, { id: 'h2', home_team: 'Los Angeles Chargers', away_team: 'Kansas City Chiefs', commence_time: '2025-09-06T00:00:00Z' }] }));
         if (u.includes('/historical/') && u.includes('/odds?')) return res(JSON.stringify({ timestamp: '2025-09-04T23:30:00Z', data: { id: 'h1', bookmakers: [{ key: 'draftkings', markets: [{ key: 'player_reception_yds', outcomes: [{ name: 'Over', description: 'CeeDee Lamb', point: 70.5, price: -115 }] }] }] } }));
-        if (u.includes('/events?')) return res(START_EV ? JSON.stringify(JSON.parse(F('events.json')).map((e) => e.id === START_EV ? { ...e, commence_time: '2026-12-20T15:00:00Z' } : e)) : F('events.json'));
+        if (u.includes('/events?')) return res(F('events.json'));
         const m = u.match(/events\/(ev\d+)\/odds/);
         if (m && m[1] === FAIL_EV) return res(JSON.stringify({ message: 'Event not found. The event may have expired or the event id is invalid.' }), 404);
         if (m) { const o = JSON.parse(F('odds.json'))[m[1]]; return o ? res(JSON.stringify(o)) : res(JSON.stringify({ id: m[1], bookmakers: [] })); }
@@ -54,6 +54,11 @@ function makeDom(url, dataFile, fetchLog) {
   ok(d.querySelectorAll('#board details.g').length === NG, `board lists ${NG} games`);
   ok(/Pressure test/.test($('#edgeStress').textContent) && /clearly above zero/.test($('#edgeInfo').textContent), 'edge section shows the stress-test note');
   ok($('#lockScr').style.display === 'none', 'no PIN screen for plain data');
+  {
+    const q = JSON.parse(F('data_plain.json')).qa;
+    ok(!q || (/Checked .*: (all checks passed|passed with \d+ warning|checks FAILED)/.test($('#qaLine').textContent) && (!q.rows.length || d.querySelectorAll('#qaBody tbody tr').length === q.rows.length)),
+       'QA report card shown: ' + ($('#qaLine').textContent || '(no qa in data)').slice(0, 90));
+  }
   // live injuries (ESPN fixture): key player Out in his team's first game only; teammates switch to the scenario; QB out holds the team
   {
     const I = w.__inj(); const G = (id) => I.find((g) => g.id === id);
@@ -127,14 +132,20 @@ function makeDom(url, dataFile, fetchLog) {
   ok(d.querySelectorAll('#best tbody tr').length > 0, 'best bets after refresh');
   ok(!(w.__BEST || []).some((x) => x.g.id === IX.qb_gid && x.p.team === IX.qb_team) && !(w.__BEST || []).some((x) => x.p.id === IX.out_id && x.g.id === IX.gid), 'no best bets for a held-back team or a player ruled out');
   ok(/41,234/.test($('#kpis').textContent), 'credits left shown');
-  // one dead event id and one game that has started: both skipped, every other game still loads and the board refreshes
-  FAIL_EV = 'ev1'; START_EV = 'ev2'; const nS = log.length;
-  $('#oRefresh').click(); await wait(5000);
-  const st = $('#ostat').textContent;
-  ok(new RegExp(`Props loaded for ${NG - 2} games`).test(st) && /Skipped 1:/.test(st) && /event no longer listed/.test(st) && /1 game already under way/.test(st), 'dead event and started game skipped, rest loaded: ' + st.slice(0, 200));
-  ok(!log.slice(nS).some((u) => /events\/ev2\/odds/.test(u)), 'no credits spent on the started game');
-  ok(d.querySelectorAll('#best tbody tr').length > 0 && !$('#oRefresh').disabled, 'board refreshed and button re-enabled after the skips');
-  FAIL_EV = null; START_EV = null;
+  // the clock moves past the first kickoff and the last game's event is gone: started games and the dead event are skipped,
+  // every other game still loads and the board refreshes
+  {
+    const EVS = JSON.parse(F('events.json')); const t0 = Math.min(...EVS.map((e) => Date.parse(e.commence_time)));
+    const begun = EVS.filter((e) => Date.parse(e.commence_time) <= t0 + 60e3).map((e) => e.id);
+    FAIL_EV = EVS.filter((e) => !begun.includes(e.id)).slice(-1)[0].id; CLOCK = t0 + 60e3; const nS = log.length;
+    $('#oRefresh').click(); await wait(5000);
+    const st = $('#ostat').textContent;
+    ok(new RegExp(`Props loaded for ${NG - begun.length - 1} games?`).test(st) && /Skipped 1:/.test(st) && /event no longer listed/.test(st) && new RegExp(`${begun.length} games? already under way`).test(st),
+       `dead event and ${begun.length} started game(s) skipped, rest loaded: ` + st.slice(0, 200));
+    ok(!log.slice(nS).some((u) => begun.some((id) => u.includes(`events/${id}/odds`))), 'no credits spent on started games');
+    ok(d.querySelectorAll('#best tbody tr').length > 0 && !$('#oRefresh').disabled, 'board refreshed and button re-enabled after the skips');
+    FAIL_EV = null; CLOCK = NOW;
+  }
   // per-game refresh with core markets
   $('#mkSet').value = 'core'; const n0 = log.length;
   const g1 = d.querySelector('#board details.g'); g1.open = true; g1.dispatchEvent(new w.Event('toggle')); await wait(20);
