@@ -228,6 +228,7 @@ def main():
         "data_through": str(done.gameday.max()), "calib": platt(), "trust_default": 0.5,
         "tiers": {"A": 0.06, "B": 0.03}, "kelly_cap": 0.015, "backtest": bt, "notes": R["notes"],
         "markets": {k: v[0] for k, v in MARKETS.items()}, "games": games, "live_cal": cal,
+        "results": recent_results(int(R["season"])),
     }
     apply_settings(data)
     json.dump(data, open(BOARD / "data.json", "w"), separators=(",", ":"), allow_nan=False)
@@ -237,6 +238,26 @@ def main():
     history_plan()
     print(f"{len(games)} games, {n} players, {nm} player-markets; data.json {os.path.getsize(BOARD / 'data.json') / 1e3:.0f} KB")
 
+
+
+def recent_results(season, weeks_back=4):
+    """Box-score values for the season's completed games in the last few weeks, so the board can grade the picks it tracked.
+    {"cols": [market keys], "g": {game_id: {player_id: [value per market]}}}. A player appears if he took a snap or recorded a stat;
+    a player missing from a completed game didn't play (books void those props)."""
+    pg = pd.read_parquet(ROOT / "data" / "processed" / "player_games.parquet")
+    x = pg[(pg.season == season) & (pg.season_type == "REG") & pg.game_id.notna()]
+    if x.empty:
+        return {"cols": list(MARKETS), "g": {}}
+    x = x[x.week >= x.week.max() - (weeks_back - 1)]
+    stat = [MARKETS[k][1] for k in MARKETS]
+    act = x[stat].fillna(0).abs().sum(axis=1) > 0
+    played = act | (x.snaps.fillna(0) > 0) if "snaps" in x else act
+    x = x[played]
+    out = {}
+    for r in x.itertuples(index=False):
+        vals = [float(getattr(r, c)) if pd.notna(getattr(r, c)) else 0.0 for c in stat]
+        out.setdefault(r.game_id, {})[r.player_id] = [int(v) if float(v).is_integer() else v for v in vals]
+    return {"cols": list(MARKETS), "g": out}
 
 
 def apply_settings(data):
