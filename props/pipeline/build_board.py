@@ -215,6 +215,8 @@ def main():
                       "wx": {k: (None if (v is None or (isinstance(v, float) and np.isnan(v))) else round(float(v), 1)) for k, v in w.items() if k in ("temp_f", "wind_mph", "precip", "indoor")},
                       "players": players, "scn": scn,
                       "qb": {t: next((p["id"] for p in players if p["team"] == t and p["pos"] == "QB"), None) for t in (g.home_team, g.away_team)}})
+    tdcal = td_calibration()
+    apply_td_calibration(games, tdcal, R.get("feat"))
     alts = alt_names(all_pids)
     for g in games:
         for p in g["players"] + [q for sc in g["scn"].values() for q in sc["p"]]:
@@ -228,7 +230,7 @@ def main():
         "data_through": str(done.gameday.max()), "calib": platt(), "trust_default": 0.5,
         "tiers": {"A": 0.06, "B": 0.03}, "kelly_cap": 0.015, "backtest": bt, "notes": R["notes"],
         "markets": {k: v[0] for k, v in MARKETS.items()}, "games": games, "live_cal": cal,
-        "results": recent_results(int(R["season"])),
+        "results": recent_results(int(R["season"])), "td_cal": tdcal, "td_rule": {"ev_min": 0.10},
     }
     apply_settings(data)
     json.dump(data, open(BOARD / "data.json", "w"), separators=(",", ":"), allow_nan=False)
@@ -238,6 +240,59 @@ def main():
     history_plan()
     print(f"{len(games)} games, {n} players, {nm} player-markets; data.json {os.path.getsize(BOARD / 'data.json') / 1e3:.0f} KB")
 
+
+
+def td_calibration():
+    """Anytime-TD calibration: the simulator's chances run high for likely scorers (when it said 55%+, players scored
+    about 45%), so the board maps them through an isotonic fit per position on the walk-forward backtest (every
+    prediction there was made by models fit only on earlier seasons). Returns {pos: [[raw...], [calibrated...]]}."""
+    from sklearn.isotonic import IsotonicRegression
+    fs = sorted(glob.glob(str(OUT / "proj_backtest_*.parquet")))
+    if not fs:
+        return {}
+    d = pd.concat([pd.read_parquet(f, columns=["market", "position", "mean", "actual"]) for f in fs])
+    d = d[(d.market == "anytime_td") & d.actual.notna()]
+    out = {}
+    for pos, x in d.assign(pos=d.position.replace({"FB": "RB"})).groupby("pos"):
+        if len(x) < 500 or pos not in ("QB", "RB", "WR", "TE"):
+            continue
+        ir = IsotonicRegression(out_of_bounds="clip", y_min=0.005, y_max=0.95).fit(x["mean"].clip(0, 1), (x.actual > 0).astype(float))
+        out[pos] = [[round(float(v), 4) for v in ir.X_thresholds_], [round(float(v), 4) for v in ir.y_thresholds_]]
+    return out
+
+
+def _cal_p(cal, pos, p):
+    c = cal.get(pos)
+    return float(np.interp(p, c[0], c[1])) if c else p
+
+
+def apply_td_calibration(games, cal, feat):
+    """Rescale every anytime-TD distribution so P(1+ TD) is the calibrated chance (2+ TDs keep their share of it) and
+    attach the touchdown drivers the board's TD section shows."""
+    fx = feat.set_index(["game_id", "player_id"]) if feat is not None else None
+    def col(r, c):
+        v = r.get(c) if r is not None else None
+        return None if v is None or (isinstance(v, float) and np.isnan(v)) else round(float(v), 4)
+    for g in games:
+        for p in g["players"] + [q for sc in g["scn"].values() for q in sc["p"]]:
+            d = p["mk"].get("anytime_td")
+            if not d or len(d["s"]) < 2:
+                continue
+            raw = d["s"][1] / 1e4 if d["lo"] == 0 else d["s"][0] / 1e4
+            cp = _cal_p(cal, p["pos"], raw)
+            k = cp / raw if raw > 0 else 1.0
+            i1 = 1 if d["lo"] == 0 else 0
+            d["s"] = d["s"][:i1] + [int(round(min(1e4, v * k))) for v in d["s"][i1:]]
+            d["m"] = round(d["m"] * k, 3)
+            r = fx.loc[(g["id"], p["id"])] if fx is not None and (g["id"], p["id"]) in fx.index else None
+            if isinstance(r, pd.DataFrame):
+                r = r.iloc[0]
+            n_season, snap, q = col(r, "n_prev_season"), col(r, "p_snap_pct"), p.get("st") == "Questionable"
+            rel = "L" if q or (n_season is not None and n_season < 2) or (snap is not None and snap < 0.3) else \
+                  "H" if (n_season or 0) >= 4 and (snap or 0) >= 0.5 else "M"
+            p["td"] = {"raw": round(raw, 4), "p": round(cp, 4), "rel": rel, "rz": col(r, "n_rz_tgt_share"), "gl": col(r, "n_gl_carry_share"),
+                       "itt": col(r, "itt"), "orz": col(r, "opp_def_rz_td_rate"), "trz": col(r, "tm_rz_td_rate"),
+                       "cov": col(r, "cov_td_rel"), "be": col(r, "blitz_edge") if p["pos"] == "QB" else None}
 
 
 def recent_results(season, weeks_back=4):

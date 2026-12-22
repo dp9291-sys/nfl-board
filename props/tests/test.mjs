@@ -162,7 +162,23 @@ function makeDom(url, dataFile, fetchLog) {
     const pre = (w.__BEST || []).concat(w.__HELD || []);
     ok(pre.length > 0 && pre.every((x) => TR()[key(x)] && TR()[key(x)].open.line === x.line && TR()[key(x)].open.am === x.am),
        `every tier A/B pick on the board is tracked, cap-held ones too (${Object.keys(TR()).length} tracked, ${(w.__HELD || []).length} held by caps)`);
-    ok(Object.values(TR()).every((t) => (t.tier === 'a' || t.tier === 'b') && t.curve && t.curve.v.length === 41), 'only tier A/B picks, each with its line curve');
+    ok(Object.values(TR()).every((t) => (t.tier === 'a' || t.tier === 'b' || (t.tier === 'td' && t.mk === 'anytime_td')) && t.curve && t.curve.v.length === 41), 'only tier A/B and TD watch picks, each with its line curve');
+    // anytime TD section: calibrated chances from the data, best price at your books, TD watch where the price clears the floor
+    {
+      const rows = [...d.querySelectorAll('#tdTab tbody tr')], DD = JSON.parse(F('data_plain.json'));
+      const tdp = DD.games.flatMap((g) => g.players.filter((p) => p.td).map((p) => p.td.p));
+      const shown = rows.map((r) => parseFloat(r.cells[1].textContent));
+      ok(rows.length > 0 && shown.every((v, i) => i === 0 || v <= shown[i - 1] + 1e-9) && Math.abs(shown[0] - Math.round(1000 * Math.max(...tdp)) / 10) < 0.11,
+         `TD section lists players by calibrated chance (${rows.length} shown, top ${shown[0]}%)`);
+      const tdw = Object.values(TR()).filter((t) => t.tier === 'td'), floor = DD.td_rule.ev_min;
+      ok(tdw.length > 0 && tdw.every((t) => t.mk === 'anytime_td' && t.open.line === 0.5 && t.open.p * (1 + (t.open.am > 0 ? t.open.am / 100 : 100 / -t.open.am)) - 1 >= floor - 1e-9),
+         `TD watch picks tracked only where the price clears the floor (${tdw.length})`);
+      ok(rows.filter((r) => /TD WATCH/.test(r.textContent)).length === tdw.filter((t) => DD.games.some((g) => g.id === t.gid)).length, 'TD watch marked on the same players in the section');
+      ok(DD.games.every((g) => g.players.every((p) => !p.td || Math.abs(p.mk.anytime_td.s[1] / 1e4 - p.td.p) < 2e-4)), 'board TD distribution carries the calibrated chance');
+      $('#tdShow').value = 'watch'; $('#tdShow').dispatchEvent(new w.Event('change')); await wait(50);
+      ok([...d.querySelectorAll('#tdTab tbody tr')].every((r) => /TD WATCH/.test(r.textContent)), 'TD watch filter');
+      $('#tdShow').value = 'all'; $('#tdShow').dispatchEvent(new w.Event('change')); await wait(50);
+    }
     const rd = JSON.parse(F('data_plain.json')), RG = rd.results.g, RC = rd.results.cols, KO = Object.fromEntries(rd.games.map((g) => [g.id, Date.parse(g.kickoff)]));
     const gids = [...new Set(Object.values(TR()).map((t) => t.gid))].sort((a, b) => KO[a] - KO[b]);
     const G1 = gids[0], G2 = gids.find((g) => KO[g] > KO[G1]);
@@ -171,15 +187,15 @@ function makeDom(url, dataFile, fetchLog) {
     CLOCK = KO[G1] - 30 * 60e3; LINE_BUMP = 1; $('#oRefresh').click(); await wait(5000);
     const g1p = Object.values(TR()).filter((t) => t.gid === G1);
     ok(Object.values(TR()).every((t) => t.open.line === open0[t.k] || !(t.k in open0)), 'flagged line stays as first seen after the lines move');
-    ok(g1p.length > 0 && g1p.every((t) => t.lq && t.lq.ts === CLOCK && t.lq.q.some((q) => q[1] === t.open.line + 1)), `last quote before kickoff saved from the pull (${g1p.length} picks in ${G1})`);
+    ok(g1p.length > 0 && g1p.every((t) => t.lq && t.lq.ts === CLOCK && t.lq.q.some((q) => q[1] === t.open.line + (t.mk === 'rush_yds' ? 1 : 0))), `last quote before kickoff saved from the pull (${g1p.length} picks in ${G1})`);
     // after kickoff: game 1 closes from that pull (30 min before); game 2's last pull was hours earlier, so its close is fetched
     LINE_BUMP = 0; CLOCK = Math.max(KO[G1], KO[G2]) + 15 * 60e3; const nH = log.length;
     await w.__trkRun(); await wait(300);
     const g2p = Object.values(TR()).filter((t) => t.gid === G2), hist = log.slice(nH).filter((u) => /historical\/.*events\/ev\d+\/odds/.test(u));
-    ok(g1p.every((t) => TR()[t.k].close && TR()[t.k].close.src === 'pull' && TR()[t.k].close.line === t.open.line + 1 && isFinite(TR()[t.k].close.clv)), 'closing line from your pull within 45 minutes of kickoff');
-    ok(g2p.length > 0 && g2p.every((t) => TR()[t.k].close && TR()[t.k].close.src === 'history' && TR()[t.k].close.line === t.open.line + HIST_BUMP), `closing line fetched after kickoff when the last pull was too early (${g2p.length} picks in ${G2})`);
-    ok(hist.length >= 1 && !hist.some((u) => u.includes('/' + w.__trk().picks[g1p[0].k].evid + '/')) && hist.every((u) => /markets=player_rush_yds(&|$)/.test(u) && /date=/.test(u)),
-       `history fetched once per game that needs it, rushing yards only (${hist.length} request${hist.length > 1 ? 's' : ''})`);
+    ok(g1p.every((t) => TR()[t.k].close && TR()[t.k].close.src === 'pull' && TR()[t.k].close.line === t.open.line + (t.mk === 'rush_yds' ? 1 : 0) && isFinite(TR()[t.k].close.clv)), 'closing line from your pull within 45 minutes of kickoff');
+    ok(g2p.length > 0 && g2p.every((t) => TR()[t.k].close && TR()[t.k].close.src === 'history' && TR()[t.k].close.line === t.open.line + (t.mk === 'rush_yds' ? HIST_BUMP : 0)), `closing line fetched after kickoff when the last pull was too early (${g2p.length} picks in ${G2}, ${g2p.filter((t) => t.tier === 'td').length} TD watch)`);
+    ok(hist.length >= 1 && !hist.some((u) => u.includes('/' + w.__trk().picks[g1p[0].k].evid + '/')) && hist.every((u) => /markets=(player_rush_yds|player_anytime_td)(,(player_rush_yds|player_anytime_td))?(&|$)/.test(u) && /date=/.test(u)),
+       `history fetched once per game that needs it, only the tracked markets (${hist.length} request${hist.length > 1 ? 's' : ''})`);
     ok(g1p.concat(g2p).every((t) => { const c = TR()[t.k].close; return c.clv < 0 === (c.fair * (1 + (t.open.am > 0 ? t.open.am / 100 : 100 / -t.open.am)) - 1 < 0); }), 'line value sign matches the closing fair chance');
     // grading: at the flagged line and at the closing line, from the data's results; a player missing from the box score is void
     const exp = (t, L) => { const row = RG[t.gid][t.pid], a = row ? row[RC.indexOf(t.mk)] : null; return a == null ? 'V' : a === L ? 'P' : (t.side === 'under' ? a < L : a > L) ? 'W' : 'L'; };
@@ -187,11 +203,19 @@ function makeDom(url, dataFile, fetchLog) {
     ok(done.every((t) => !t.lq && !t.curve) && Object.values(TR()).filter((t) => KO[t.gid] > CLOCK).every((t) => t.curve), 'graded picks drop their saved quotes and curve; open ones keep them');
     ok(done.length > 0 && done.every((t) => t.res && t.res.o === exp(t, t.open.line) && t.res.c === exp(t, t.close.line)), `${done.length} started picks graded at both prices (${done.filter((t) => t.res.o === 'W').length} won at the flagged line)`);
     ok(Object.values(TR()).filter((t) => KO[t.gid] > CLOCK).every((t) => !t.res), 'games not yet played are not graded');
-    const W = done.filter((t) => t.res.o === 'W').length, L = done.filter((t) => t.res.o === 'L').length;
-    const allRow = [...d.querySelectorAll('#trkSum tbody tr')].find((r) => /All/.test(r.cells[0].textContent));
+    const tiered = done.filter((t) => t.tier !== 'td'), W = tiered.filter((t) => t.res.o === 'W').length, L = tiered.filter((t) => t.res.o === 'L').length;
+    const allRow = [...d.querySelectorAll('#trkSum tbody tr')].find((r) => /All tiers/.test(r.cells[0].textContent));
     ok(allRow && allRow.cells[2].textContent.startsWith(`${W}–${L}`), 'summary record matches the graded picks: ' + (allRow ? allRow.textContent.replace(/\s+/g, ' ').slice(0, 120) : 'no table'));
     ok(/beat the close/.test($('#trkK').textContent) && d.querySelectorAll('#trkList tbody tr').length === Object.keys(TR()).length, 'track record KPIs and every pick listed');
     const tr0 = JSON.stringify(w.__trk().picks); await w.__trkRun(); ok(JSON.stringify(w.__trk().picks) === tr0 && log.slice(nH).filter((u) => /historical\/.*events\/ev\d+\/odds/.test(u)).length === hist.length, 'running again changes nothing and spends no more credits');
+    // a TD watch pick in a later game: its closing Yes price comes from the history endpoint (no line, Yes/No outcomes)
+    const tdG = Object.values(TR()).filter((t) => t.tier === 'td' && KO[t.gid] > CLOCK).sort((a, b) => KO[a.gid] - KO[b.gid])[0];
+    if (tdG) {
+      CLOCK = KO[tdG.gid] + 15 * 60e3; await w.__trkRun(); await wait(300);
+      const c = TR()[tdG.k].close, OD = JSON.parse(F('odds.json')), EVS = JSON.parse(F('events.json'));
+      ok(c && c.src === 'history' && c.line === 0.5 && c.am === 180 && isFinite(c.clv) && TR()[tdG.k].res && ['W', 'L', 'V'].includes(TR()[tdG.k].res.o),
+         `TD watch pick closes from history at the Yes price and is graded (${tdG.name}: ${c && c.am}, ${TR()[tdG.k].res && TR()[tdG.k].res.o})`);
+    } else ok(true, 'no TD watch pick in a later game to close from history');
     CLOCK = NOW;
   }
   // the clock moves past the first kickoff and the last game's event is gone: started games and the dead event are skipped,

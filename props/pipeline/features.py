@@ -10,6 +10,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from common import PROC, POINTS_PER_WIN
+import matchups
 warnings.filterwarnings("ignore")
 
 SKILL = ["QB", "RB", "WR", "TE", "FB"]
@@ -276,6 +277,7 @@ def build(future_rows: pd.DataFrame | None = None, future_activity: pd.DataFrame
         columns={"player_id": "sq_id", "e_pass_epa_db": "sq_epa_db", "e_pass_epa_db_n": "sq_db_n", "e_cmp_pct": "sq_cmp_pct", "e_ypa": "sq_ypa", "p_war_g": "sq_war_g"})
     tf = tf.merge(sq, on=["game_id", "team"], how="left").sort_values(["team", "kickoff"])
     tf["qb_changed"] = (tf.groupby("team").sq_id.shift(1) != tf.sq_id).astype(float)
+    tf = pd.concat([tf, matchups.team_matchups(tf)], axis=1)
     av = availability_features(pf, tf, activity)
     tf = tf.merge(av, on=["game_id", "team"], how="left")
     oav = av[["game_id", "team", "db_out", "front_out", "war_out"]].rename(columns={"team": "opp", "db_out": "opp_db_out", "front_out": "opp_front_out", "war_out": "opp_war_out"})
@@ -291,6 +293,7 @@ def build(future_rows: pd.DataFrame | None = None, future_activity: pd.DataFrame
         s = df[f"p_{c}"].fillna(0).clip(lower=0) * df.is_active
         tot = s.groupby([df.game_id, df.team]).transform("sum")
         df[f"n_{c}"] = np.where(tot > 0, s / tot, np.nan)
+    df = pd.concat([df, matchups.coverage_matchups(df, activity)], axis=1)
     df["is_playoff"] = (df.season_type == "POST").astype(float)
     df.to_parquet(PROC / "features.parquet")
     tf.to_parquet(PROC / "team_features.parquet")
