@@ -14,6 +14,11 @@ bits = hashlib.pbkdf2_hmac('sha256', b'2468', salt, it, 32)
 lock = {"v": 1, "iter": it, "salt": b(salt), "iv": b(iv), "priv": b(AESGCM(bits).encrypt(iv, pk8, None)), "pub": b(pub)}
 d = json.load(open(BOARD / 'data.json'))
 T = os.path.dirname(os.path.abspath(__file__))
+# fake box scores for the board's games so the track record can be graded: most players under their median by 3, every third
+# one over by 8, and each game's last listed player missing (didn't play: props void)
+_cols = list(d["markets"])
+d["results"] = {"cols": _cols, "g": {g["id"]: {p["id"]: [int(p["mk"].get(m, {}).get("md", 0)) + (8 if j % 3 == 2 else -3) for m in _cols]
+                                               for j, p in enumerate(g["players"][:-1])} for g in d["games"]}}
 json.dump(d, open(f'{T}/data_plain.json', 'w')); json.dump(encrypt(d, lock), open(f'{T}/data_enc.json', 'w'))
 TEAMN = {"Arizona Cardinals": "ARI", "Atlanta Falcons": "ATL", "Baltimore Ravens": "BAL", "Buffalo Bills": "BUF", "Carolina Panthers": "CAR", "Chicago Bears": "CHI", "Cincinnati Bengals": "CIN", "Cleveland Browns": "CLE", "Dallas Cowboys": "DAL", "Denver Broncos": "DEN", "Detroit Lions": "DET", "Green Bay Packers": "GB", "Houston Texans": "HOU", "Indianapolis Colts": "IND", "Jacksonville Jaguars": "JAX", "Kansas City Chiefs": "KC", "Los Angeles Rams": "LA", "Los Angeles Chargers": "LAC", "Las Vegas Raiders": "LV", "Miami Dolphins": "MIA", "Minnesota Vikings": "MIN", "New England Patriots": "NE", "New Orleans Saints": "NO", "New York Giants": "NYG", "New York Jets": "NYJ", "Philadelphia Eagles": "PHI", "Pittsburgh Steelers": "PIT", "Seattle Seahawks": "SEA", "San Francisco 49ers": "SF", "Tampa Bay Buccaneers": "TB", "Tennessee Titans": "TEN", "Washington Commanders": "WAS"}
 NAMES = {v: k for k, v in TEAMN.items()}
@@ -51,22 +56,25 @@ for g in games:
     for t in (g["home"], g["away"]):
         first.setdefault(t, g["id"])
 exp, ents, used = {}, [], set()
-for g in games:
-    for t in (g["home"], g["away"]):
-        later = [x for x in games if t in (x["home"], x["away"]) and x["kickoff"] > g["kickoff"]]
-        if first[t] != g["id"] or not later or exp.get("out_id"):
-            continue
-        base = {p["id"]: p for p in g["players"]}
-        for oid, sc in sorted(g.get("scn", {}).items(), key=lambda kv: -kv[1]["u"]):
-            if sc["team"] != t or oid not in base:
+# prefer a team with two games on the board (tests that a designation covers one game); boards with one game per team
+# (e.g. a Tuesday-Wednesday build) fall back to any team
+for need_later in (True, False):
+    for g in games:
+        for t in (g["home"], g["away"]):
+            later = [x for x in games if t in (x["home"], x["away"]) and x["kickoff"] > g["kickoff"]]
+            if first[t] != g["id"] or (need_later and not later) or exp.get("out_id"):
                 continue
-            mate = next(((q, m) for q in sc["p"] if q["id"] in base for m in q["mk"] if m in base[q["id"]]["mk"]), None)
-            if mate:
-                q, m = mate
-                exp.update(gid=g["id"], later=later[0]["id"], team=t, out_id=oid, out_name=sc["name"], mate_id=q["id"], market=m, md=q["mk"][m]["md"])
-                ents.append((t, sc["name"], sc["pos"], _ts(g["kickoff"], -30)))
-                used.add(t)
-                break
+            base = {p["id"]: p for p in g["players"]}
+            for oid, sc in sorted(g.get("scn", {}).items(), key=lambda kv: -kv[1]["u"]):
+                if sc["team"] != t or oid not in base:
+                    continue
+                mate = next(((q, m) for q in sc["p"] if q["id"] in base for m in q["mk"] if m in base[q["id"]]["mk"]), None)
+                if mate:
+                    q, m = mate
+                    exp.update(gid=g["id"], later=later[0]["id"] if later else None, team=t, out_id=oid, out_name=sc["name"], mate_id=q["id"], market=m, md=q["mk"][m]["md"])
+                    ents.append((t, sc["name"], sc["pos"], _ts(g["kickoff"], -30)))
+                    used.add(t)
+                    break
 for g in games:
     t = g["home"]
     if exp.get("qb_team") or first[t] != g["id"] or {g["home"], g["away"]} & used or not g.get("qb", {}).get(t):

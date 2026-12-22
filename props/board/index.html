@@ -16,7 +16,7 @@ h1,h2,h3,.num{font-family:"Barlow Condensed",Barlow,sans-serif}
 h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 10px;text-wrap:balance;font-weight:700}
 h2{font-size:30px;line-height:1.05;margin:0 0 8px;font-weight:700}h3{font-size:21px;margin:0 0 6px}
 .hero{background:var(--turf);color:#fff}.hero p{max-width:780px;margin:6px 0;color:#e7f3eb}
-.kpis{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:16px}.kpi b{display:block;font:700 40px/1 "Barlow Condensed","Arial Narrow",sans-serif}.kpi span{font-size:14px;color:#cfe6d7}
+.kpis{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:16px}.kpi b{display:block;font:700 40px/1 "Barlow Condensed","Arial Narrow",sans-serif}.kpi span{font-size:14px;color:#cfe6d7}.kpis .kpi span.mut{color:var(--mut)}
 .ctrl{background:var(--turf2);border-bottom:1px solid var(--line);padding:14px max(5vw,16px)}
 .ctrl .wrap{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:end}
 label{font-size:14px;color:var(--mut);display:block}
@@ -124,6 +124,17 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
 </div></section>
 
 <section class="band" style="background:var(--turf2)"><div class="wrap">
+<h2>Model track record</h2>
+<p class="mut small" style="max-width:820px">Every tier A and B pick the board shows after a line refresh, whether you bet it or not, graded for 1 unit at the price when it first appeared and again at the closing line.</p>
+<details class="note" style="max-width:820px;margin-top:4px"><summary>How it's scored</summary>
+<p>Picks are recorded at the default settings and before the bankroll caps, so this measures the model and its rules, not your stake settings. <b>Flagged</b>: the line and price the first time the pick appeared. <b>Closing</b>: your last pull if it was within 45 minutes of kickoff; otherwise the board fetches the line from 5 minutes before kickoff from The Odds API's history (about 10 credits a game). <b>Line value</b>: the closing fair chance at the flagged line times the flagged price, minus 1. Above zero means the market moved toward the pick, the earliest honest sign of an edge. A player who didn't play is void. Results arrive with the board's rebuilds (Wednesday and Saturday nights). The record lives on this device, in the copy where you refresh lines; Download backup saves it.</p></details>
+<div class="row" style="margin-top:0"><label>Show<select id="trkScope"><option value="">This season</option></select></label><label class="chip" style="min-height:44px"><input type="checkbox" id="trkAuto" checked>Fetch missing closing lines automatically</label></div>
+<p class="note" id="trkNote"></p>
+<div class="kpis" id="trkK" style="margin:6px 0 14px"></div>
+<div id="trkBody"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
 <h2>Price any line</h2>
 <p class="mut small" style="max-width:820px">Saw a number in your sportsbook app? Pick the player and market, type the line and both prices (leave Under blank for a one-sided price), and get the model's chance and expected value.</p>
 <div class="calc">
@@ -136,14 +147,14 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
 <div class="res" id="cRes"></div>
 </div></section>
 
-<section class="band"><div class="wrap">
+<section class="band" style="background:var(--turf2)"><div class="wrap">
 <h2>Games</h2>
 <p class="note" style="margin-top:0">Open a game for every player's projection, fair line and the best price on each side. <span id="asof"></span></p>
 <div class="board" id="board"></div>
 <div id="notes"></div>
 </div></section>
 
-<section class="band" style="background:var(--turf2)"><div class="wrap">
+<section class="band"><div class="wrap">
 <h2>Bet log and closing-line value</h2>
 <p class="mut small" style="max-width:820px">Log a bet from any table. If you press Refresh lines again shortly before kickoff, the closing price fills in by itself; otherwise type it. Closing-line value (your price measured against the closing fair price) is the earliest honest sign of an edge. <span id="store"></span></p>
 <div class="row" style="margin-top:0"><button id="bkExport">Download backup</button><label class="btnlink">Restore backup<input type="file" id="bkImport" accept=".json" style="display:none"></label><button id="csvExport">Download priced props (CSV)</button></div>
@@ -151,7 +162,7 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
 <div class="scroll"><table class="t stack" id="log"></table></div>
 </div></section>
 
-<section class="band"><div class="wrap">
+<section class="band" style="background:var(--turf2)"><div class="wrap">
 <h2>Prop line history download (for the edge backtest)</h2>
 <p class="mut small" style="max-width:820px">Pulls past DraftKings, FanDuel and other US book prop lines from your Odds API account, so Claude can test which bets actually beat the market. Runs only on the GitHub Pages copy of this board (Claude's viewer blocks it). Keep the page open while it runs; it keeps the screen awake, saves every pull on this device, and picks up where it left off. Send Claude the file when it's done.</p>
 <div class="row">
@@ -166,7 +177,7 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{font:600 13px B
 <p class="note" id="hStat"></p>
 </div></section>
 
-<section class="band" style="background:var(--turf2)"><div class="wrap">
+<section class="band"><div class="wrap">
 <h2>How good are the projections?</h2>
 <p class="mut small" style="max-width:820px">Projection accuracy, 2021 to now: each season predicted by models fit only on earlier seasons, scored against what happened. Baseline = the player's 4-game weighted average. Brier skill above 0 means the over/under chances add information.</p>
 <div class="scroll"><table class="t stack" id="bt"></table></div>
@@ -312,7 +323,7 @@ async function refreshLines(onlyGid){const k=$('#okey').value.trim();if(!k){toas
   const why=stop?(stop.api?stop.message+(stop.status===401?' Check the key or your remaining credits.':''):'The connection dropped.'):'';
   $('#ostat').textContent=(loaded.length?`Props loaded for ${loaded.length} game${loaded.length>1?'s':''} (${used} credits${rem!=null?', '+Number(rem).toLocaleString()+' left':''}). ${SNAPS.length} pull${SNAPS.length>1?'s':''} saved for line movement and closing prices.${unm?` ${unm} names not on the board (backups or players the model skips).`:''}`:'No props loaded.')
    +(skipped.length?` Skipped ${skipped.length}: ${skipped.join(', ')}.`:'')+(()=>{const mv=D.games.filter(g=>lineMove(g));return mv.length?` Game line moved since the build for ${mv.map(g=>g.away+' @ '+g.home).join(', ')}${mv.some(g=>lineMove(g).hold)?' (bets held back where it moved 2.5+)':''}.`:''})()+glNote+(live?` ${live} game${live>1?'s':''} already under way (not priced).`:'')+(stop?` Stopped early: ${why}${loaded.length?' The games above were kept.':''}`:'');
-  applyInjuries();renderFeeds();render();if(loaded.length)toast('Lines loaded')}}
+  applyInjuries();if(loaded.length)trkUpdate(loaded);renderFeeds();render();trkRun();if(loaded.length)toast('Lines loaded')}}
 function loadText(txt,src){let j;try{j=JSON.parse(txt)}catch(e){toast('That is not valid JSON');return}
  if(j&&j.message&&!Array.isArray(j)&&!j.bookmakers){toast('The API said: '+String(j.message).slice(0,80));return}
  if(j&&j.kind==='props-history'){toast('That is a history file: send it to Claude');return}
@@ -322,7 +333,7 @@ function loadText(txt,src){let j;try{j=JSON.parse(txt)}catch(e){toast('That is n
  for(const ev of evs){if(!ev||!ev.home_team)continue;const g=gameFor(ev);if(!g)continue;
   if(ev.bookmakers&&ev.bookmakers.length){const p=parseEvent(ev);if(p){mergeEvent(p);props++;got.push(g.id)}}else{EVIDS[g.id]=ev.id;ids++}}
  LS.set(skey('evids'),EVIDS);
- if(props){snapNow(got);LS.set(skey('live'),LIVE)}
+ if(props){snapNow(got);LS.set(skey('live'),LIVE);trkUpdate(got)}
  $('#ostat').textContent=props?`Loaded props for ${props} game${props>1?'s':''} from ${src}.`:ids?`Found ${ids} game IDs. Now open each game's props link below, copy and paste.`:'Nothing in that feed matched this board\'s games.';
  $('#opaste').value='';renderFeeds();render()}
 function renderFeeds(){if(!D)return;const k=$('#okey').value.trim();$('#evFeed').href=k?evURL(k):'#';
@@ -356,16 +367,18 @@ function capExposure(list){const used={s:{},g:{},t:{}},held=[];
   if(x.capped==='held'){x.capWhy=(S.bank*S.capS-(used.s[sl]||0))<1?'slate':(S.bank*S.capG-(used.g[x.g.id]||0))<1?'game':'team';held.push(x);continue}
   used.s[sl]=(used.s[sl]||0)+x.stake;used.g[x.g.id]=(used.g[x.g.id]||0)+x.stake;used.t[x.p.team]=(used.t[x.p.team]||0)+x.stake}
  window.__HELD=held;return list.filter(x=>x.capped!=='held')}
-function bestBets(kind){const want=kind==='watch'?['watch']:['a','b'];
+function pickList(want){
  const pr=allPriced().filter(x=>{x.tier=tierOf(x.ev,x.mk,x.side);return!x.started&&want.includes(x.tier)});
  const byKey={};for(const x of pr){const k=x.g.id+x.p.id+x.mk;if(!byKey[k]||x.ev>byKey[k].ev)byKey[k]=x}
  const list=Object.values(byKey).sort((a,b)=>b.ev-a.ev);const per={},keep=[];
  for(const x of list){per[x.g.id]=(per[x.g.id]||0)+1;if(per[x.g.id]<=MAX_PER_GAME)keep.push(x)}
+ return keep}
+function bestBets(kind){const keep=pickList(kind==='watch'?['watch']:['a','b']);
  for(const x of keep)x.stake=stakeOf(x.ev,x.pw,x.pl,x.am,x.tier);return kind==='watch'?keep:capExposure(keep)}
 const passF=(p,mk)=>(!S.fMk||S.fMk===mk)&&(!S.fQ||norm(p.name).includes(norm(S.fQ)));
 
 /* ---------- render ---------- */
-function render(){if(!D)return;renderBooks();renderQA();
+function render(){if(!D)return;renderBooks();renderQA();renderTrack();
  const bets=bestBets().filter(x=>passF(x.p,x.mk));const nA=bets.filter(x=>x.tier==='a').length;const watch=bestBets('watch').filter(x=>passF(x.p,x.mk));
  const loaded=Object.keys(LIVE).length;const cr=LS.get('nflprops_credits',null);
  $('#kpis').innerHTML=[[D.games.length,'games'],[D.games.reduce((s,g)=>s+g.players.length,0),'players projected'],[loaded?nA:'—','tier A bets'],[loaded?bets.length:'—','A + B bets'],[loaded?watch.length:'—','on the watch list'],[cr?Number(cr.rem).toLocaleString():'—','Odds API credits left']].map(([b,s])=>`<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
@@ -445,6 +458,110 @@ async function saveBet(b){const i=BETS.findIndex(x=>x.id===b.id);if(i>=0)BETS[i]
  if(dbCol){try{await dbCol.doc(b.id).set(b)}catch(e){toast('Could not save to your account')}}else LS.set('nflprops_bets',BETS)}
 async function delBet(id){BETS=BETS.filter(x=>x.id!==id);renderLog();if(dbCol){try{await dbCol.doc(id).delete()}catch(e){}}else LS.set('nflprops_bets',BETS)}
 function logBet(x){saveBet({id:'pb'+Date.now(),ts:Date.now(),wk:`${D.season} W${x.g.week}`,gid:x.g.id,pid:x.p.id,name:x.p.name,mk:x.mk,side:x.side,line:x.line,book:x.book||'',title:x.title||'',am:x.am,stake:Math.max(1,Math.round(x.stake||S.bank*.005)),p:x.pw,close:'',res:''});toast('Bet logged')}
+
+/* ---------- model track record: every tier A/B pick, bet or not ----------
+   Each refresh records the tier A/B picks the board shows (at the default trust setting and DraftKings/FanDuel, before the
+   bankroll caps, so it measures the model and rules, not your settings). A pick keeps the line and price from when it first
+   appeared; the last quote before kickoff gives the closing line (your last pull if it was within 45 minutes of kickoff,
+   otherwise fetched after kickoff from The Odds API's history, about 10 credits a game). Results come in data.results with
+   each rebuild. Every pick is graded 1 unit at the flagged price and again at the closing price. */
+const TRK_KEY='nflprops_track',CLOSE_WIN=45*60e3,HIST_AFTER=10*60e3;
+let TRK={v:1,picks:{},hist:{}},TRKBUSY=false,TRKMSG='';
+function trkLoad(){const t=LS.get(TRK_KEY,null);TRK=t&&t.picks?Object.assign({v:1,picks:{},hist:{}},t):{v:1,picks:{},hist:{}}}
+function trkSave(){LS.set(TRK_KEY,TRK)}
+function trkPicks(){const s0=S.trust,m0=MYB;S.trust=D.trust_default;MYB=null;try{return pickList(['a','b'])}finally{S.trust=s0;MYB=m0}}
+/* the model's chance of the pick's side at nearby lines, to move a closing line back to the flagged line */
+function trkCurveOf(p,mk,side,L){const d=p.mk[mk],o=L-10,v=[];for(let x=o;x<=L+10+1e-9;x+=.5){const m=modelAt(d,x),po=m.push<1?m.over/(1-m.push):0;v.push(+(side==='over'?po:1-po).toFixed(4))}return{o,v}}
+function trkCurve(t,x){const c=t.curve;if(!c)return 0;const i=Math.max(0,Math.min(c.v.length-1,Math.round((x-c.o)/.5)));return c.v[i]}
+/* when a game's lines were pulled: the saved pull's own time (a book's last_update can be hours older than the pull) */
+function trkPullTs(gid){let ts=0;for(const sn of SNAPS)if(sn.g[gid]&&sn.ts>ts)ts=sn.ts;return ts||LIVE[gid]?.ts||Date.now()}
+function trkUpdate(gids){if(!D)return 0;const ids=new Set(gids||Object.keys(LIVE));let add=0;
+ const picks=trkPicks().filter(x=>ids.has(x.g.id)),cur=new Set();
+ for(const x of picks){const k=[x.g.id,x.p.id,x.mk,x.side].join('|'),ts=trkPullTs(x.g.id);cur.add(k);let t=TRK.picks[k];
+  const snap={ts,book:x.book,line:x.line,am:x.am,ev:+x.ev.toFixed(4),p:+x.pw.toFixed(4),tier:x.tier};
+  if(!t){t=TRK.picks[k]={k,gid:x.g.id,season:D.season,week:x.g.week,ko:x.g.kickoff,game:x.g.away+' @ '+x.g.home,pid:x.p.id,name:x.p.name,team:x.p.team,
+    alt:(x.p.alt||[]).concat([norm(x.p.name)]),mk:x.mk,side:x.side,tier:x.tier,open:snap,last:snap,curve:trkCurveOf(x.p,x.mk,x.side,x.line),evid:EVIDS[x.g.id]||null};add++}
+  else if(ts>=(t.last?.ts||0)){t.last=snap;delete t.dropped;if(!t.evid&&EVIDS[x.g.id])t.evid=EVIDS[x.g.id]}}
+ for(const t of Object.values(TRK.picks)){const L=LIVE[t.gid];if(!ids.has(t.gid)||!L)continue;const pt=trkPullTs(t.gid);if(Date.parse(t.ko)<=pt)continue;
+  if(!cur.has(t.k)&&pt>(t.last?.ts||0)&&!t.dropped)t.dropped=pt;
+  const qs=L.q[t.pid]?.[t.mk];if(qs&&pt>(t.lq?.ts||0))t.lq={ts:pt,q:qs.map(q=>[q.book,q.line,q.over,q.under])}}
+ trkSave();return add}
+function trkCloseFrom(t,qa,ts,src){const qs=qa.map(([book,line,over,under])=>({book,line,over,under})),sa=q=>t.side==='over'?q.over:q.under;
+ let q=null;for(const b of[t.open.book,'draftkings','fanduel']){q=qs.find(z=>z.book===b&&sa(z)!=null);if(q)break}
+ if(!q)q=qs.find(z=>sa(z)!=null);const mf=q?marketFair(qs,t.mk,q.line):null;if(mf==null)return{none:true,ts,src};
+ const fs=t.side==='over'?mf:1-mf,f=Math.min(.99,Math.max(.01,fs+trkCurve(t,t.open.line)-trkCurve(t,q.line)));
+ return{ts,src,book:q.book,line:q.line,am:sa(q),fairClose:+fs.toFixed(4),fair:+f.toFixed(4),clv:+(f*dec(t.open.am)-1).toFixed(4),before:Math.round((Date.parse(t.ko)-ts)/60000)}}
+function trkQuotes(ev,t){const key=D.markets[t.mk],names=new Set(t.alt||[norm(t.name)]),by={};
+ for(const bk of ev.bookmakers||[])for(const m of bk.markets||[]){if(m.key!==key)continue;
+  for(const o of m.outcomes||[]){if(!names.has(norm(o.description||'')))continue;const side=/^over$/i.test(o.name)?'over':/^under$/i.test(o.name)?'under':null;if(!side||!isFinite(+o.point))continue;
+   const k=bk.key+'|'+o.point;(by[k]=by[k]||[bk.key,+o.point,null,null])[side==='over'?2:3]=toAm(o.price)}}
+ return Object.values(by)}
+function trkGradeAt(side,L,am,a){if(a==null)return{r:'V',u:0};if(a===L)return{r:'P',u:0};const w=side==='under'?a<L:a>L;return{r:w?'W':'L',u:+(w?dec(am)-1:-1).toFixed(4)}}
+async function trkRun(){if(!D||TRKBUSY)return;TRKBUSY=true;const now=Date.now(),need={};let used=0,rem=null,fail='';
+ try{
+  for(const t of Object.values(TRK.picks)){const ko=Date.parse(t.ko);if(t.close||ko>now)continue;
+   if(t.lq&&ko-t.lq.ts<=CLOSE_WIN&&t.lq.ts<ko){t.close=trkCloseFrom(t,t.lq.q,t.lq.ts,'pull');continue}
+   if(now-ko>=HIST_AFTER&&now-ko<30*864e5)(need[t.gid]=need[t.gid]||[]).push(t)}
+  const key=($('#okey')?.value||'').trim(),auto=LS.get('nflprops_trkauto',true);
+  if(Object.keys(need).length&&key&&auto){
+   for(const[gid,ts]of Object.entries(need)){const h=TRK.hist[gid];if(h&&(h.done||now-h.ts<20*60e3))continue;
+    const ko=Date.parse(ts[0].ko),when=new Date(ko-5*60e3).toISOString().replace(/\.\d+Z$/,'Z'),mks=[...new Set(ts.map(t=>D.markets[t.mk]))];
+    try{let id=ts.find(t=>t.evid)?.evid;
+     if(!id){const r=await getJSON(OBASE()+'/v4/historical/sports/americanfootball_nfl/events?apiKey='+encodeURIComponent(key)+'&date='+when);used+=+(r.last||1);rem=r.rem??rem;
+      const[a,hm]=ts[0].game.split(' @ ');const e=(r.j.data||[]).find(e=>TEAMN[e.home_team]===hm&&TEAMN[e.away_team]===a);id=e?.id;if(!id){TRK.hist[gid]={ts:now,done:true,none:'no event'};continue}}
+     const r=await getJSON(OBASE()+'/v4/historical/sports/americanfootball_nfl/events/'+encodeURIComponent(id)+'/odds?apiKey='+encodeURIComponent(key)+'&date='+when+'&regions=us&oddsFormat=american&markets='+mks.join(','));
+     used+=+(r.last||0);rem=r.rem??rem;const ev=r.j.data||{},tsnap=Date.parse(r.j.timestamp||when)||ko;
+     for(const t of ts){const qa=trkQuotes(ev,t);t.close=qa.length?trkCloseFrom(t,qa,tsnap,'history'):null;
+      if(!t.close||t.close.none)t.close=t.lq?{...trkCloseFrom(t,t.lq.q,t.lq.ts,'last pull')}:{none:true,ts:tsnap,src:'history'}}
+     TRK.hist[gid]={ts:now,done:true,credits:+(r.last||0)}}
+    catch(e){if(e.status===404||e.status===422){for(const t of ts)t.close=t.lq?trkCloseFrom(t,t.lq.q,t.lq.ts,'last pull'):{none:true,ts:now,src:'history'};TRK.hist[gid]={ts:now,done:true,none:e.status};continue}
+     TRK.hist[gid]={ts:now,err:e.status||'network'};fail=e.api?e.message:(IN_CLAUDE?'Claude\'s viewer blocks outside requests; open the GitHub Pages copy to fetch closing lines':'network error');
+     if(!e.api||e.status===401||e.status===429)break}
+    await sleep(150)}
+   if(rem!=null)LS.set('nflprops_credits',{rem,ts:Date.now()})}
+  const R=D.results;
+  if(R&&R.g)for(const t of Object.values(TRK.picks)){if(t.res||!R.g[t.gid]||Date.parse(t.ko)>now)continue;const row=R.g[t.gid][t.pid],ci=R.cols.indexOf(t.mk);
+   const a=row&&ci>=0?row[ci]:null,o=trkGradeAt(t.side,t.open.line,t.open.am,a),c=t.close&&!t.close.none?trkGradeAt(t.side,t.close.line,t.close.am,a):null;
+   t.res={a,o:o.r,uo:o.u,c:c?c.r:null,uc:c?c.u:null}}
+  // a pick graded before its closing line arrived gets its closing grade later
+  for(const t of Object.values(TRK.picks))if(t.res&&t.res.c==null&&t.close&&!t.close.none&&t.res.a!==undefined){const c=trkGradeAt(t.side,t.close.line,t.close.am,t.res.a);t.res.c=c.r;t.res.uc=c.u}
+  // a fully graded pick no longer needs its quotes or line curve: drop them so the record stays small in browser storage
+  for(const t of Object.values(TRK.picks))if(t.res&&t.close&&(t.close.none||t.res.c!=null)){delete t.lq;delete t.curve}
+  TRKMSG=(used?`Closing lines fetched for ${Object.values(TRK.hist).filter(h=>h.ts>=now&&h.done).length} game(s) (${used} credits). `:'')+(fail?`Closing lines not fetched: ${fail}. `:'')}
+ finally{TRKBUSY=false;trkSave();renderTrack()}}
+function trkAgg(ps){const a={n:ps.length,w:0,l:0,p:0,v:0,u:0,risk:0,cw:0,cl:0,cp:0,cu:0,crisk:0,cn:0,cs:0,beat:0,pend:0};
+ for(const t of ps){if(t.close&&!t.close.none&&t.close.clv!=null){a.cn++;a.cs+=t.close.clv;if(t.close.clv>0)a.beat++}
+  if(!t.res){a.pend++;continue}const r=t.res;
+  if(r.o==='W')a.w++;else if(r.o==='L')a.l++;else if(r.o==='P')a.p++;else a.v++;if(r.o==='W'||r.o==='L'){a.u+=r.uo;a.risk++}
+  if(r.c==='W')a.cw++;else if(r.c==='L')a.cl++;else if(r.c==='P')a.cp++;if(r.c==='W'||r.c==='L'){a.cu+=r.uc;a.crisk++}}
+ return a}
+const trkU=u=>(u>=0?'+':'−')+Math.abs(u).toFixed(2)+'u',trkRec=(w,l,p)=>`${w}–${l}${p?'–'+p:''}`;
+function renderTrack(){const box=$('#trkBody');if(!box||!D)return;const all=Object.values(TRK.picks).filter(t=>t.season===D.season);
+ const sel=$('#trkScope'),weeks=[...new Set(all.map(t=>t.week))].sort((a,b)=>b-a),cur=sel.value;
+ sel.innerHTML='<option value="">This season</option>'+weeks.map(w=>`<option value="${w}" ${String(w)===cur?'selected':''}>Week ${w}</option>`).join('');
+ const ps=cur?all.filter(t=>String(t.week)===cur):all;
+ const waitC=all.filter(t=>Date.parse(t.ko)<=Date.now()&&!t.close).length,waitR=all.filter(t=>Date.parse(t.ko)<=Date.now()&&!t.res).length;
+ $('#trkNote').textContent=all.length?`${all.length} pick${all.length>1?'s':''} tracked this season from line pulls on this device${waitC?`; ${waitC} waiting for a closing line`:''}${waitR?`; ${waitR} waiting for results (they come with the next rebuild)`:''}. ${TRKMSG}`:'No picks tracked yet. Every tier A and B pick shown after a line refresh is recorded here, whether you bet it or not.';
+ if(!ps.length){box.innerHTML='';$('#trkK').innerHTML='';return}
+ const A=trkAgg(ps.filter(t=>t.tier==='a')),B=trkAgg(ps.filter(t=>t.tier==='b')),T=trkAgg(ps);
+ $('#trkK').innerHTML=[[A.risk?trkRec(A.w,A.l,A.p)+' '+trkU(A.u):'—','tier A at the flagged price'],[B.risk?trkRec(B.w,B.l,B.p)+' '+trkU(B.u):'—','tier B at the flagged price'],[T.cn?evf(T.cs/T.cn):'—','average closing-line value'],[T.cn?Math.round(100*T.beat/T.cn)+'%':'—','beat the close']].map(([b,s])=>`<div class="kpi"><b class="num">${esc(b)}</b><span class="mut">${esc(s)}</span></div>`).join('');
+ const row=(lab,a)=>`<tr><td><b>${esc(lab)}</b></td><td class="r">${a.n}</td><td>${trkRec(a.w,a.l,a.p)}${a.v?`<small>${a.v} void</small>`:''}</td><td class="r ${a.u>0?'pos':a.u<0?'neg':''}">${a.risk?trkU(a.u):'—'}</td><td class="r">${a.risk?evf(a.u/a.risk):'—'}</td>
+  <td>${a.crisk||a.cp?trkRec(a.cw,a.cl,a.cp):'—'}</td><td class="r ${a.cu>0?'pos':a.cu<0?'neg':''}">${a.crisk?trkU(a.cu):'—'}</td><td class="r ${a.cs>0?'pos':a.cs<0?'neg':''}">${a.cn?evf(a.cs/a.cn):'—'}</td><td class="r">${a.cn?Math.round(100*a.beat/a.cn)+'%':'—'}</td></tr>`;
+ const head='<thead><tr><th></th><th class="r">Picks</th><th>Record at flagged price</th><th class="r">Units</th><th class="r">ROI</th><th>Record at closing price</th><th class="r">Units</th><th class="r">Line value</th><th class="r">Beat close</th></tr></thead>';
+ let html=`<div class="scroll"><table class="t stack" id="trkSum">${head}<tbody>${A.n?row('Tier A',A):''}${B.n?row('Tier B',B):''}${row('All',T)}</tbody></table></div>`;
+ if(!cur&&weeks.length>1)html+=`<h3 style="margin-top:18px">By week</h3><div class="scroll"><table class="t stack" id="trkWk">${head.replace('<th></th>','<th>Week</th>')}<tbody>${weeks.map(w=>row('Week '+w,trkAgg(all.filter(t=>t.week===w)))).join('')}</tbody></table></div>`;
+ const bet=t=>BETS.some(b=>b.gid===t.gid&&b.pid===t.pid&&b.mk===t.mk&&b.side===t.side),rc=r=>r==='W'?'pos':r==='L'?'neg':'';
+ const rows=[...ps].sort((a,b)=>Date.parse(b.ko)-Date.parse(a.ko)||b.open.ev-a.open.ev);
+ html+=`<details style="margin-top:14px"><summary class="small"><b>Every pick</b> <span class="mut">(${rows.length})</span></summary><div class="scroll"><table class="t stack" id="trkList"><thead><tr><th>Pick</th><th>Tier</th><th>Flagged</th><th>Closing</th><th class="r">Line value</th><th class="r">Result</th><th>At flagged / closing</th></tr></thead><tbody>`+rows.map(t=>{const c=t.close&&!t.close.none?t.close:null,r=t.res;
+  return `<tr><td><b>${esc(t.name)}</b><small>${esc(MK[t.mk])} ${t.side==='over'?'Over':'Under'} · ${esc(t.game)} · W${esc(t.week)}${bet(t)?' · you bet it':''}${t.dropped?' · off the board before kickoff':''}</small></td>
+  <td><span class="tag ${esc(t.tier)}">${esc(TAG[t.tier])}</span></td>
+  <td>${esc(t.open.line)} ${esc(odds(t.open.am))}<small>${esc(BOOKS[t.open.book]||t.open.book)} · EV ${evf(t.open.ev)} · ${esc(new Date(t.open.ts).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'}))}</small></td>
+  <td>${c?`${esc(c.line)} ${esc(odds(c.am))}<small>${esc(BOOKS[c.book]||c.book)} · ${c.src==='pull'?'your pull':c.src==='history'?'fetched':'your last pull'}${c.before!=null?', '+(c.before<120?c.before+' min':Math.round(c.before/60)+' h')+' before kickoff':''}</small>`:t.close&&t.close.none?'<small>no closing line found</small>':Date.parse(t.ko)<=Date.now()?'<small>waiting</small>':'<small>before kickoff</small>'}</td>
+  <td class="r ${c&&c.clv>0?'pos':c&&c.clv<0?'neg':''}">${c?evf(c.clv):'—'}</td>
+  <td class="r">${r?(r.a==null?'didn\'t play':esc(r.a)):'—'}</td>
+  <td>${r?`<span class="${rc(r.o)}">${esc(r.o)}</span> / <span class="${rc(r.c)}">${esc(r.c||'—')}</span>`:'—'}</td></tr>`}).join('')+'</tbody></table></div></details>';
+ box.innerHTML=html}
+window.__trk=()=>TRK;window.__trkRun=trkRun;
 
 /* ---------- CSV of all priced props ---------- */
 function exportCSV(){const pr=allPriced();if(!pr.length){toast('Load lines first');return}
@@ -544,6 +661,7 @@ $('#log').addEventListener('click',e=>{const id=e.target.closest('[data-bdel]')?
 $('#csvExport').addEventListener('click',exportCSV);
 $('#bkExport').addEventListener('click',()=>{const o={};for(const k of Object.keys(localStorage))if(k.startsWith('nflprops_'))o[k]=localStorage.getItem(k);download(new Blob([JSON.stringify(o)],{type:'application/json'}),'nfl-props-backup-'+new Date().toISOString().slice(0,10)+'.json')});
 $('#bkImport').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());for(const[k,v]of Object.entries(o))if(k.startsWith('nflprops_'))localStorage.setItem(k,v);toast('Backup restored');location.reload()}catch(err){toast('Could not read that backup')}});
+$('#trkScope').addEventListener('change',renderTrack);$('#trkAuto').addEventListener('change',e=>{LS.set('nflprops_trkauto',e.target.checked);if(e.target.checked)trkRun()});
 $('#hStart').addEventListener('click',hRun);$('#hDl').addEventListener('click',hDownload);
 $('#hClear').addEventListener('click',async()=>{if(HRUN)return;await HDB.open();await HDB.clear();hEstimate();toast('Saved history cleared')});
 for(const id of['hTier','hFrom','hTo'])$('#'+id).addEventListener('change',hEstimate);
@@ -645,7 +763,7 @@ async function boot(){let j;try{j=await (await fetch('data.json',{cache:'no-cach
  const cr=LS.get('nflprops_credits',null);if(cr)$('#ostat').textContent+=` ${Number(cr.rem).toLocaleString()} credits left as of ${ago(cr.ts)}.`;
  if(Object.keys(LIVE).length){const ts=Math.max(...Object.values(LIVE).map(x=>x.ts));$('#ostat').textContent=`Showing your last pull (${ago(ts)}). Press Refresh lines for fresh prices.`}
  $('#cPlist').innerHTML=allPlayers().map(x=>`<option value="${esc(x.p.name)} (${esc(x.p.team)})">`).join('');
- BETS=LS.get('nflprops_bets',[]);GL=LS.get(skey('gl'),{});renderFeeds();renderBT();render();hEstimate();refreshInjuries(false);
+ BETS=LS.get('nflprops_bets',[]);GL=LS.get(skey('gl'),{});trkLoad();$('#trkAuto').checked=LS.get('nflprops_trkauto',true);renderFeeds();renderBT();render();hEstimate();refreshInjuries(false).finally(()=>{trkUpdate();trkRun()});
  $('#store').textContent=IN_CLAUDE?'Saved in this browser until your account storage connects.':'Saved on this device; use Download backup to move it.';
  accountSync()}
 async function accountSync(){try{if(!window.claude?.use)return;const db=await claude.use('db'),user=await claude.use('user');if(!db||!user)return;const uid=await user.id();if(!uid)return;
