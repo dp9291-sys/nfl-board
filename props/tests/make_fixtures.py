@@ -62,7 +62,8 @@ for need_later in (True, False):
     for g in games:
         for t in (g["home"], g["away"]):
             later = [x for x in games if t in (x["home"], x["away"]) and x["kickoff"] > g["kickoff"]]
-            if first[t] != g["id"] or (need_later and not later) or exp.get("out_id"):
+            # keep the injury case off the first game: the paste test loads that game and needs its rushing-under bets
+            if first[t] != g["id"] or (need_later and not later) or exp.get("out_id") or (g is games[0] and len(games) > 1):
                 continue
             base = {p["id"]: p for p in g["players"]}
             for oid, sc in sorted(g.get("scn", {}).items(), key=lambda kv: -kv[1]["u"]):
@@ -77,7 +78,7 @@ for need_later in (True, False):
                     break
 for g in games:
     t = g["home"]
-    if exp.get("qb_team") or first[t] != g["id"] or {g["home"], g["away"]} & used or not g.get("qb", {}).get(t):
+    if exp.get("qb_team") or first[t] != g["id"] or {g["home"], g["away"]} & used or not g.get("qb", {}).get(t) or (g is games[0] and len(games) > 1):
         continue
     qb = next(p for p in g["players"] if p["id"] == g["qb"][t])
     exp.update(qb_gid=g["id"], qb_team=t, qb_id=qb["id"])
