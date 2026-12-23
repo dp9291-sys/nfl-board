@@ -7,6 +7,7 @@ on all seasons < S.
 """
 import json
 import warnings
+import os
 import numpy as np
 import pandas as pd
 import lightgbm as lgb
@@ -44,6 +45,14 @@ F = {
 }
 F["rectd"] = F["tgt"] + ["e_rec_td_rate", "e_ypr"]
 F["rushtd"] = F["carry"] + ["e_rush_td_rate"]
+# matchup features for the touchdown models (matchups.py); PROPS_TD_FEATS picks groups for experiments
+TD_FEATS = {"rz": ["tm_rz_td_rate", "opp_def_rz_td_rate"], "blitz": ["opp_blitz_rate", "sq_blitz_delta", "blitz_edge"],
+            "cov": ["cov_ypt_rel", "cov_td_rel"]}
+# Dec 2026 walk-forward test (2023-2026): none of the groups improved calibrated anytime-TD log loss beyond noise (all three
+# -0.1%, flipping sign by season; without red zone +0.1%), so they stay out of the model and are shown as context only
+_tdf = [g for g in os.environ.get("PROPS_TD_FEATS", "none").split(",") if g in TD_FEATS]
+F["rectd"] = F["rectd"] + [c for g in _tdf for c in TD_FEATS[g]]
+F["rushtd"] = F["rushtd"] + [c for g in _tdf if g == "rz" for c in TD_FEATS[g]]
 
 LGB_PARAMS = dict(learning_rate=0.03, num_leaves=24, min_child_samples=60, subsample=0.8, subsample_freq=1,
                   colsample_bytree=0.7, reg_lambda=2.0, verbose=-1, n_jobs=2)
