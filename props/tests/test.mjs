@@ -162,22 +162,27 @@ function makeDom(url, dataFile, fetchLog) {
     const pre = (w.__BEST || []).concat(w.__HELD || []);
     ok(pre.length > 0 && pre.every((x) => TR()[key(x)] && TR()[key(x)].open.line === x.line && TR()[key(x)].open.am === x.am),
        `every tier A/B pick on the board is tracked, cap-held ones too (${Object.keys(TR()).length} tracked, ${(w.__HELD || []).length} held by caps)`);
-    ok(Object.values(TR()).every((t) => (t.tier === 'a' || t.tier === 'b' || (t.tier === 'td' && t.mk === 'anytime_td')) && t.curve && t.curve.v.length === 41), 'only tier A/B and TD watch picks, each with its line curve');
-    // anytime TD section: calibrated chances from the data, best price at your books, TD watch where the price clears the floor
+    ok(Object.values(TR()).every((t) => (t.tier === 'a' || t.tier === 'b') && t.curve && t.curve.v.length === 41), 'only tier A/B picks are tracked, each with its line curve');
+    // anytime TD section: the best estimate is the books' chance with the vig removed when lines are loaded, else the
+    // model's; the model's chance sits beside it with the reasons, and 12+ point disagreements are flagged
     {
-      const rows = [...d.querySelectorAll('#tdTab tbody tr')], DD = JSON.parse(F('data_plain.json'));
-      const tdp = DD.games.flatMap((g) => g.players.filter((p) => p.td).map((p) => p.td.p));
-      const shown = rows.map((r) => parseFloat(r.cells[1].textContent));
-      ok(rows.length > 0 && shown.every((v, i) => i === 0 || v <= shown[i - 1] + 1e-9) && Math.abs(shown[0] - Math.round(1000 * Math.max(...tdp)) / 10) < 0.11,
-         `TD section lists players by calibrated chance (${rows.length} shown, top ${shown[0]}%)`);
-      const tdw = Object.values(TR()).filter((t) => t.tier === 'td'), floor = DD.td_rule.ev_min;
-      ok(tdw.length > 0 && tdw.every((t) => t.mk === 'anytime_td' && t.open.line === 0.5 && t.open.p * (1 + (t.open.am > 0 ? t.open.am / 100 : 100 / -t.open.am)) - 1 >= floor - 1e-9),
-         `TD watch picks tracked only where the price clears the floor (${tdw.length})`);
-      ok(rows.filter((r) => /TD WATCH/.test(r.textContent)).length === tdw.filter((t) => DD.games.some((g) => g.id === t.gid)).length, 'TD watch marked on the same players in the section');
+      const rows = [...d.querySelectorAll('#tdTab tbody tr')], DD = JSON.parse(F('data_plain.json')), num = (c) => parseFloat(c.textContent);
+      const best = rows.map((r) => num(r.cells[1]));
+      ok(rows.length > 0 && best.every((v, i) => i === 0 || v <= best[i - 1] + 1e-9), `TD section sorted by best estimate (${rows.length} shown, top ${best[0]}%)`);
+      const exp = Math.round(1000 * (100 / 280) / 1.1) / 10, br = rows.filter((r) => /books/.test(r.cells[1].textContent)), mr = rows.filter((r) => /model/.test(r.cells[1].textContent));
+      ok(br.length > 0 && br.every((r) => Math.abs(num(r.cells[1]) - exp) < 0.11 && Math.abs(num(r.cells[3]) - exp) < 0.11),
+         `with lines loaded the best estimate is the books' chance, vig removed (+180 at 3 books -> ${exp}%, ${br.length} players)`);
+      ok(mr.length > 0 && mr.every((r) => num(r.cells[1]) === num(r.cells[2]) && r.cells[3].textContent.trim() === '—'), `without a price the best estimate is the model's chance (${mr.length} players)`);
+      const tdp = Object.fromEntries(DD.games.flatMap((g) => g.players.filter((p) => p.td).map((p) => [[p.name, p.team, g.away + ' @ ' + g.home].join('|'), p.td])));
+      const key = (r) => [r.cells[0].querySelector('b').textContent].concat(r.cells[0].querySelector('small').textContent.split(' · ').slice(1, 3)).join('|');
+      ok(rows.every((r) => Math.abs(num(r.cells[2]) - Math.round(1000 * tdp[key(r)].p) / 10) < 0.11), 'model column is the calibrated chance from the data');
+      const gap = (r) => num(r.cells[3]) - num(r.cells[2]), flagged = br.filter((r) => /MUCH HIGHER/.test(r.textContent));
+      ok(flagged.length > 0 && br.every((r) => Math.abs(gap(r)) < 11.9 ? !/MUCH HIGHER/.test(r.textContent) : Math.abs(gap(r)) > 12.1 ? new RegExp(gap(r) > 0 ? 'BOOKS MUCH HIGHER' : 'MODEL MUCH HIGHER').test(r.textContent) : true) && mr.every((r) => !/MUCH HIGHER/.test(r.textContent)),
+         `disagreements of 12+ points flagged with the right side (${flagged.length})`);
+      ok(rows.every((r) => { const t = tdp[key(r)], x = r.cells[4].textContent; return (!t.ss || !t.ss[0] || x.includes(`scored in ${t.ss[1]} of ${t.ss[0]} games this season`)) && (t.xtd == null || x.includes(`${(+t.xtd).toFixed(2)} expected TDs a game`)) && (t.itt == null || x.includes(`projected ${(+t.itt).toFixed(1)} points`)); }),
+         'reasons show the season scoring record, expected TDs from his touches and team points');
+      ok(!/TD WATCH/.test(d.body.textContent) && !d.querySelector('#tdShow'), 'TD watch is gone');
       ok(DD.games.every((g) => g.players.every((p) => !p.td || Math.abs(p.mk.anytime_td.s[1] / 1e4 - p.td.p) < 2e-4)), 'board TD distribution carries the calibrated chance');
-      $('#tdShow').value = 'watch'; $('#tdShow').dispatchEvent(new w.Event('change')); await wait(50);
-      ok([...d.querySelectorAll('#tdTab tbody tr')].every((r) => /TD WATCH/.test(r.textContent)), 'TD watch filter');
-      $('#tdShow').value = 'all'; $('#tdShow').dispatchEvent(new w.Event('change')); await wait(50);
     }
     const rd = JSON.parse(F('data_plain.json')), RG = rd.results.g, RC = rd.results.cols, KO = Object.fromEntries(rd.games.map((g) => [g.id, Date.parse(g.kickoff)]));
     const gids = [...new Set(Object.values(TR()).map((t) => t.gid))].sort((a, b) => KO[a] - KO[b]);
@@ -193,7 +198,7 @@ function makeDom(url, dataFile, fetchLog) {
     await w.__trkRun(); await wait(300);
     const g2p = Object.values(TR()).filter((t) => t.gid === G2), hist = log.slice(nH).filter((u) => /historical\/.*events\/ev\d+\/odds/.test(u));
     ok(g1p.every((t) => TR()[t.k].close && TR()[t.k].close.src === 'pull' && TR()[t.k].close.line === t.open.line + (t.mk === 'rush_yds' ? 1 : 0) && isFinite(TR()[t.k].close.clv)), 'closing line from your pull within 45 minutes of kickoff');
-    ok(g2p.length > 0 && g2p.every((t) => TR()[t.k].close && TR()[t.k].close.src === 'history' && TR()[t.k].close.line === t.open.line + (t.mk === 'rush_yds' ? HIST_BUMP : 0)), `closing line fetched after kickoff when the last pull was too early (${g2p.length} picks in ${G2}, ${g2p.filter((t) => t.tier === 'td').length} TD watch)`);
+    ok(g2p.length > 0 && g2p.every((t) => TR()[t.k].close && TR()[t.k].close.src === 'history' && TR()[t.k].close.line === t.open.line + (t.mk === 'rush_yds' ? HIST_BUMP : 0)), `closing line fetched after kickoff when the last pull was too early (${g2p.length} picks in ${G2})`);
     ok(hist.length >= 1 && !hist.some((u) => u.includes('/' + w.__trk().picks[g1p[0].k].evid + '/')) && hist.every((u) => /markets=(player_rush_yds|player_anytime_td)(,(player_rush_yds|player_anytime_td))?(&|$)/.test(u) && /date=/.test(u)),
        `history fetched once per game that needs it, only the tracked markets (${hist.length} request${hist.length > 1 ? 's' : ''})`);
     ok(g1p.concat(g2p).every((t) => { const c = TR()[t.k].close; return c.clv < 0 === (c.fair * (1 + (t.open.am > 0 ? t.open.am / 100 : 100 / -t.open.am)) - 1 < 0); }), 'line value sign matches the closing fair chance');
@@ -208,14 +213,16 @@ function makeDom(url, dataFile, fetchLog) {
     ok(allRow && allRow.cells[2].textContent.startsWith(`${W}–${L}`), 'summary record matches the graded picks: ' + (allRow ? allRow.textContent.replace(/\s+/g, ' ').slice(0, 120) : 'no table'));
     ok(/beat the close/.test($('#trkK').textContent) && d.querySelectorAll('#trkList tbody tr').length === Object.keys(TR()).length, 'track record KPIs and every pick listed');
     const tr0 = JSON.stringify(w.__trk().picks); await w.__trkRun(); ok(JSON.stringify(w.__trk().picks) === tr0 && log.slice(nH).filter((u) => /historical\/.*events\/ev\d+\/odds/.test(u)).length === hist.length, 'running again changes nothing and spends no more credits');
-    // a TD watch pick in a later game: its closing Yes price comes from the history endpoint (no line, Yes/No outcomes)
-    const tdG = Object.values(TR()).filter((t) => t.tier === 'td' && KO[t.gid] > CLOCK).sort((a, b) => KO[a.gid] - KO[b.gid])[0];
-    if (tdG) {
-      CLOCK = KO[tdG.gid] + 15 * 60e3; await w.__trkRun(); await wait(300);
-      const c = TR()[tdG.k].close, OD = JSON.parse(F('odds.json')), EVS = JSON.parse(F('events.json'));
-      ok(c && c.src === 'history' && c.line === 0.5 && c.am === 180 && isFinite(c.clv) && TR()[tdG.k].res && ['W', 'L', 'V'].includes(TR()[tdG.k].res.o),
-         `TD watch pick closes from history at the Yes price and is graded (${tdG.name}: ${c && c.am}, ${TR()[tdG.k].res && TR()[tdG.k].res.o})`);
-    } else ok(true, 'no TD watch pick in a later game to close from history');
+    // every player's chances saved before kickoff are graded from the box scores and summed by band
+    {
+      const C = w.__trk().tdc || {}, gd = Object.entries(C).filter(([, g]) => g.y), ci = RC.indexOf('anytime_td');
+      const n = gd.reduce((s, [, g]) => s + Object.values(g.y).filter((v) => v != null).length, 0);
+      const tn = [...d.querySelectorAll('#tdRec tbody tr')].reduce((s, r) => s + (+r.cells[1].textContent), 0);
+      ok(gd.length >= 2 && gd.every(([gid]) => KO[gid] <= CLOCK) && Object.entries(C).filter(([gid]) => KO[gid] > CLOCK).every(([, g]) => !g.y), `TD chances graded only for games that started (${gd.length})`);
+      ok(gd.every(([gid, g]) => Object.entries(g.y).every(([pid, y]) => { const row = RG[gid][pid]; return row == null ? y === null : y === (row[ci] > 0 ? 1 : 0); })), 'graded from the box score; players missing from it are left out');
+      ok(gd.some(([, g]) => Object.values(g.p).some((v) => Math.abs(v[0] - (100 / 280) / 1.1) < 1e-3)) && gd.every(([, g]) => Object.values(g.p).every((v) => v[1] > 0)), "books' and model's chances saved before kickoff");
+      ok(n > 0 && tn === n && /graded this season/.test($('#tdRecNote').textContent), `chance record counts every graded player (${n})`);
+    }
     CLOCK = NOW;
   }
   // the clock moves past the first kickoff and the last game's event is gone: started games and the dead event are skipped,

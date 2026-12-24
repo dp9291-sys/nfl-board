@@ -16,6 +16,9 @@ per_season = {
 single = {"schedules": "games.parquet", "players": "players.parquet"}
 # matchup data: FTN charting (blitzers per play, 2022 on) and PFR weekly defender coverage stats (targets/yards/TDs allowed)
 matchup = {"ftn_charting": ("ftn_charting_{s}.parquet", 2022), "pfr_advstats": ("advstats_week_def_{s}.parquet", 2018)}
+# touchdown model inputs: PFR weekly rushing/receiving advanced stats, and Next Gen Stats (one file per stat type, all seasons)
+weekly_adv = {"pfr_advstats": [("advstats_week_rush_{s}.parquet", 2018), ("advstats_week_rec_{s}.parquet", 2018)]}
+ngs = ["ngs_rushing.parquet", "ngs_receiving.parquet"]
 def get(url, dest, force=False):
     if dest.exists() and dest.stat().st_size > 0 and not force: return "cached"
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -31,3 +34,9 @@ for rel, f in single.items():
 for rel, (pat, since) in matchup.items():
     for s in range(max(first, since), last + 1):
         f = pat.format(s=s); print(rel, s, get(f"{BASE}/{rel}/{f}", RAW / rel / f, force=REFRESH and s == last), flush=True)
+for rel, pats in weekly_adv.items():
+    for pat, since in pats:
+        for s in range(max(first, since), last + 1):
+            f = pat.format(s=s); print(rel, s, get(f"{BASE}/{rel}/{f}", RAW / rel / f, force=REFRESH and s == last), flush=True)
+for f in ngs:
+    print("nextgen_stats", get(f"{BASE}/nextgen_stats/{f}", RAW / "nextgen_stats" / f, force=REFRESH), flush=True)

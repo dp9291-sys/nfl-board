@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 from common import PROC, POINTS_PER_WIN
 import matchups
+import tdfeat
 warnings.filterwarnings("ignore")
 
 SKILL = ["QB", "RB", "WR", "TE", "FB"]
@@ -294,6 +295,7 @@ def build(future_rows: pd.DataFrame | None = None, future_activity: pd.DataFrame
         tot = s.groupby([df.game_id, df.team]).transform("sum")
         df[f"n_{c}"] = np.where(tot > 0, s / tot, np.nan)
     df = pd.concat([df, matchups.coverage_matchups(df, activity)], axis=1)
+    df = pd.concat([df, tdfeat.opportunity_features(df), tdfeat.efficiency_features(df, tf[["season", "week", "team", "kickoff"]])], axis=1)
     df["is_playoff"] = (df.season_type == "POST").astype(float)
     df.to_parquet(PROC / "features.parquet")
     tf.to_parquet(PROC / "team_features.parquet")

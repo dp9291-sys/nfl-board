@@ -216,7 +216,7 @@ def main():
                       "players": players, "scn": scn,
                       "qb": {t: next((p["id"] for p in players if p["team"] == t and p["pos"] == "QB"), None) for t in (g.home_team, g.away_team)}})
     tdcal = td_calibration()
-    apply_td_calibration(games, tdcal, R.get("feat"))
+    apply_td_calibration(games, tdcal, R.get("feat"), season_scoring(int(R["season"])))
     alts = alt_names(all_pids)
     for g in games:
         for p in g["players"] + [q for sc in g["scn"].values() for q in sc["p"]]:
@@ -230,7 +230,7 @@ def main():
         "data_through": str(done.gameday.max()), "calib": platt(), "trust_default": 0.5,
         "tiers": {"A": 0.06, "B": 0.03}, "kelly_cap": 0.015, "backtest": bt, "notes": R["notes"],
         "markets": {k: v[0] for k, v in MARKETS.items()}, "games": games, "live_cal": cal,
-        "results": recent_results(int(R["season"])), "td_cal": tdcal, "td_rule": {"ev_min": 0.10},
+        "results": recent_results(int(R["season"])), "td_cal": tdcal,
     }
     apply_settings(data)
     json.dump(data, open(BOARD / "data.json", "w"), separators=(",", ":"), allow_nan=False)
@@ -244,9 +244,12 @@ def main():
 
 def td_calibration():
     """Anytime-TD calibration: the simulator's chances run high for likely scorers (when it said 55%+, players scored
-    about 45%), so the board maps them through an isotonic fit per position on the walk-forward backtest (every
-    prediction there was made by models fit only on earlier seasons). Returns {pos: [[raw...], [calibrated...]]}."""
-    from sklearn.isotonic import IsotonicRegression
+    about 45%), so the board maps them through a logistic fit per position on the walk-forward backtest (every
+    prediction there was made by models fit only on earlier seasons): logit(chance) = a * logit(raw) + b.
+    Dec 24 2026 walk-forward test 2023-2026: log loss 0.5315 vs 0.5329 for the isotonic fit used before; adding
+    touchdown-opportunity, Next Gen Stats, PFR and team features on top did not help (0.5313-0.5330), and the books'
+    own chance stayed ahead (0.5256 on priced player-games). Returns {pos: [a, b]}."""
+    from sklearn.linear_model import LogisticRegression
     fs = sorted(glob.glob(str(OUT / "proj_backtest_*.parquet")))
     if not fs:
         return {}
@@ -256,17 +259,30 @@ def td_calibration():
     for pos, x in d.assign(pos=d.position.replace({"FB": "RB"})).groupby("pos"):
         if len(x) < 500 or pos not in ("QB", "RB", "WR", "TE"):
             continue
-        ir = IsotonicRegression(out_of_bounds="clip", y_min=0.005, y_max=0.95).fit(x["mean"].clip(0, 1), (x.actual > 0).astype(float))
-        out[pos] = [[round(float(v), 4) for v in ir.X_thresholds_], [round(float(v), 4) for v in ir.y_thresholds_]]
+        p = x["mean"].clip(1e-4, 1 - 1e-4)
+        lr = LogisticRegression(C=100).fit(np.log(p / (1 - p)).to_numpy().reshape(-1, 1), (x.actual > 0).astype(float))
+        out[pos] = [round(float(lr.coef_[0][0]), 4), round(float(lr.intercept_[0]), 4)]
     return out
 
 
 def _cal_p(cal, pos, p):
     c = cal.get(pos)
-    return float(np.interp(p, c[0], c[1])) if c else p
+    if not c:
+        return p
+    p = min(max(p, 1e-4), 1 - 1e-4)
+    return float(1 / (1 + np.exp(-(c[0] * np.log(p / (1 - p)) + c[1]))))
 
 
-def apply_td_calibration(games, cal, feat):
+def season_scoring(season):
+    """This season's games played and games with a touchdown, per player, from completed games."""
+    pg = pd.read_parquet(ROOT / "data" / "processed" / "player_games.parquet", columns=["season", "season_type", "player_id", "anytime_td", "snaps"])
+    x = pg[(pg.season == season) & (pg.season_type == "REG")]
+    x = x[(x.snaps.fillna(0) > 0) | x.anytime_td.notna()]
+    g = x.groupby("player_id").agg(gp=("anytime_td", "size"), sc=("anytime_td", lambda v: int((v.fillna(0) > 0).sum())))
+    return {k: [int(r.gp), int(r.sc)] for k, r in g.iterrows()}
+
+
+def apply_td_calibration(games, cal, feat, scoring=None):
     """Rescale every anytime-TD distribution so P(1+ TD) is the calibrated chance (2+ TDs keep their share of it) and
     attach the touchdown drivers the board's TD section shows."""
     fx = feat.set_index(["game_id", "player_id"]) if feat is not None else None
@@ -291,6 +307,8 @@ def apply_td_calibration(games, cal, feat):
             rel = "L" if q or (n_season is not None and n_season < 2) or (snap is not None and snap < 0.3) else \
                   "H" if (n_season or 0) >= 4 and (snap or 0) >= 0.5 else "M"
             p["td"] = {"raw": round(raw, 4), "p": round(cp, 4), "rel": rel, "rz": col(r, "n_rz_tgt_share"), "gl": col(r, "n_gl_carry_share"),
+                       "xtd": col(r, "xtd_pg"), "tdpg": col(r, "td_pg"), "i5": col(r, "i5_share"), "i10": col(r, "i10_share"),
+                       "ss": (scoring or {}).get(p["id"]),
                        "itt": col(r, "itt"), "orz": col(r, "opp_def_rz_td_rate"), "trz": col(r, "tm_rz_td_rate"),
                        "cov": col(r, "cov_td_rel"), "be": col(r, "blitz_edge") if p["pos"] == "QB" else None}
 
