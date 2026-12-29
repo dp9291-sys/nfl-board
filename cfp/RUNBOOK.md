@@ -56,3 +56,4 @@ Page declares mcp: AccuWeather / widgets-daily-claude. games[].site.wx_key and b
 ## Status log
 - Dec 16: pre-first-round refresh (Castellanos ruling, BYU flip).
 - Dec 20: first round final (board 2-2, all coin flips; CLV 0 net). Quarterfinals added: Miami -1.5 B, Iowa +10.5 A, BYU +17.5 lean, Texas -3.5 B at consensus. All four edges come from the postseason rest term (turn rest off and each is a coin flip); bigger rest gaps (10+ days) covered 7-26 since 2015, 2-12 in 2024-25.
+- Dec 29: pre-quarterfinal check. Lines: Miami -1, ND -10, Georgia -17.5, Texas -3.5 (Rose Bowl total 51.5 -> 46.5 on a heavy-rain forecast). Picks unchanged; Texas moves B -> A only because the lower total puts it in the low-total margin table.

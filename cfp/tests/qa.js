@@ -25,7 +25,7 @@ const set=async(w,id,v)=>{const e=w.document.querySelector('#'+id);e.value=v;e.d
  ok(T(w.document.querySelector('#rt')).includes('Georgia')&&T(w.document.querySelector('#brk')).includes('Orange Bowl')&&T(w.document.querySelector('#brk')).includes('Sugar Bowl'),'S0 ratings table and semifinal lookahead render');
  ok(T(w.document.querySelector('#replay')).includes('467'),'S0 season replay table renders');
  const rc=T(w.document.querySelector('#recap'));console.log('   S0 recap:',rc.slice(0,160));ok(!w.document.querySelector('#recapS').hidden&&/2–2/.test(rc)&&/Iowa 25, Tennessee 24/.test(rc),'S0 first-round recap renders 2–2');
- ok(/Dec 20/.test(T(w.document.querySelector('#ostat'))),'S0 fallback note names the Dec 20 lines');
+ ok(/Dec 29/.test(T(w.document.querySelector('#ostat'))),'S0 fallback note names the Dec 29 lines');
  // S1 split market (Pinnacle Utah −2, two books Utah +1.5): default grades at the consensus
  paste(w,[ev('e1','Utah Utes','Miami Hurricanes',KO,[bk('pinnacle','Pinnacle',-2),bk('draftkings','DraftKings',-1.5),bk('fanduel','FanDuel',1.5),bk('betmgm','BetMGM',1.5),bk('williamhill_us','Caesars',0)])]);
  await new Promise(r=>setTimeout(r,80));let r0=row(w);console.log('   S1 row:',r0);
@@ -59,7 +59,7 @@ const set=async(w,id,v)=>{const e=w.document.querySelector('#'+id);e.value=v;e.d
  // S5 in-game guard
  ({w,errs}=await boot('2026-12-31T02:00:00Z'));
  paste(w,[ev('e1','Utah Utes','Miami Hurricanes',KO,[bk('fanduel','FanDuel',-10)])]);await new Promise(r=>setTimeout(r,80));
- ok(!/Utah −10/.test(row(w))&&/Dec 20/.test(row(w)),'S5 in-game odds ignored after kickoff');
+ ok(!/Utah −10/.test(row(w))&&/Dec 29/.test(row(w)),'S5 in-game odds ignored after kickoff');
  // S6 synthetic semifinal from the feed
  ({w,errs}=await boot());
  paste(w,[ev('s1','Georgia Bulldogs','Texas Longhorns','2027-01-15T00:30:00Z',[bk('fanduel','FanDuel',-6.5,48.5,-110,-110,'Georgia Bulldogs','Texas Longhorns')])]);await new Promise(r=>setTimeout(r,80));
